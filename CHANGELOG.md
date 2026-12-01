@@ -1,5 +1,21 @@
 # Changelog
 
+## Version 5.0.0
+Dozer works the same as before. The changes are in the platform and the libraries.
+
+Requirements:
+* macOS 26 Tahoe or later. Build with Xcode 26 or later.
+
+Changed:
+* Swift Package Manager replaces Carthage. SwiftGen is removed.
+* Defaults 9.0.9, Settings 3.1.1 (was Preferences), KeyboardShortcuts 3.1.0 (was MASShortcut), LaunchAtLogin-Modern 1.1.0 and Sparkle 2.10.1.
+* Updates come from the DozerX appcast.
+
+Upgrade notes:
+* Set the "Show/hide menu bar icons" keyboard shortcut again. The old shortcut is not copied.
+* If you use "Launch at login", turn it on again in the settings.
+* The auto-hide check also finds menus from taller menu bars, for example on a Mac with a notch.
+
 ## Version 4.2.0
 New features:
 * Configure amount of seconds to hide the icons after #104. @blakedgordon

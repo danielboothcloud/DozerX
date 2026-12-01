@@ -22,15 +22,17 @@ Refresh the Dozer icons or logo. [Design resources for logo and status bar icon]
 You can submit your own code. This can be bug fixes or new features. Please ask me (@Mortennn) before implementing a new feature. Check out [Issues](https://github.com/Mortennn/Dozer/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc).
 
 ### Getting started
-Make sure you have at least Xcode 10 installed.
+You need macOS 26 and Xcode 26 or later. You also need [Homebrew](https://brew.sh).
 
 Run the following command:
 ```shell
-git clone https://github.com/mortennn/dozer &&
-cd dozer &&
+git clone https://github.com/danielboothcloud/DozerX &&
+cd DozerX &&
 make build
 ```
-Done! The project should open automatically in Xcode.
+The project opens in Xcode. `project.yml` is the source of the Xcode project. Do not commit `Dozer.xcodeproj`. Run `make project` after you change `project.yml`.
+
+The Swift packages are in `project.yml`. Xcode gets them when you open the project.
 
 ### Submitting your pull request
 Please give a small summary of what has changed. Also add any github issues links (`Fixes #100`).

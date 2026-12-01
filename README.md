@@ -8,8 +8,8 @@
 	<a href="https://img.shields.io/badge/platform-macOS-lightgrey.svg">
  		<img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="platform">
 	</a>
-	<a href="https://img.shields.io/badge/requirements-macOS High Sierra+-ff69b4.svg">
- 		<img src="https://img.shields.io/badge/requirements-macOS High Sierra+-lightgrey.svg" alt="systemrequirements">
+	<a href="https://img.shields.io/badge/requirements-macOS 26+-lightgrey.svg">
+ 		<img src="https://img.shields.io/badge/requirements-macOS 26+-lightgrey.svg" alt="systemrequirements">
 	</a>
 	<a href="https://github.com/sindresorhus/swiftlint-sindre">
  		<img src="https://img.shields.io/badge/SwiftLint-Sindre-hotpink.svg" alt="swiftlint">
@@ -59,4 +59,11 @@ There are 2 or 3, numbered from right to left:
 <!-- **Checkout [this GIF](https://raw.githubusercontent.com/Mortennn/Dozer/master/Stuff/demo.gif) to watch Dozer in action.** -->
 
 ## 📄 Requirements
-macOS 10.13+
+macOS 26 Tahoe or later.
+
+The Homebrew cask and the upstream releases contain the old version 4 for macOS 10.13+.
+
+## 🛠 Build
+1. Install Xcode 26 or later and [Homebrew](https://brew.sh).
+2. Run `make build`. This installs XcodeGen and SwiftLint, makes `Dozer.xcodeproj` and opens it in Xcode.
+3. Build and run the `Dozer` scheme. Xcode gets the Swift packages automatically.

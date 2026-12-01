@@ -1,0 +1,120 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - master
+      - "modernize-*"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner label
+        default: macos-26-intel
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-26
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (Debug and Release)
+    # The arm64 macos-26 runners are often full. The Intel runner also builds
+    # a universal (x86_64 + arm64) app, so it gives the same result.
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 45
+    env:
+      PRODUCTS: build/DerivedData/Build/Products
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Show Xcode version
+        run: |
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Install tools
+        run: brew install xcodegen swiftlint
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: >
+          xcodebuild -resolvePackageDependencies
+          -project Dozer.xcodeproj
+          -scheme Dozer
+          -derivedDataPath build/DerivedData
+          -skipMacroValidation
+          -skipPackagePluginValidation
+
+      - name: Build
+        run: |
+          set -o pipefail
+          mkdir -p build
+          for CONFIGURATION in Debug Release; do
+            xcodebuild build \
+              -project Dozer.xcodeproj \
+              -scheme Dozer \
+              -configuration "$CONFIGURATION" \
+              -destination "generic/platform=macOS" \
+              -derivedDataPath build/DerivedData \
+              -skipMacroValidation \
+              -skipPackagePluginValidation \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY=- \
+              DEVELOPMENT_TEAM= \
+              | tee "build/xcodebuild-$CONFIGURATION.log"
+          done
+
+      - name: Verify app bundles
+        run: |
+          for CONFIGURATION in Debug Release; do
+            APP="$PRODUCTS/$CONFIGURATION/Dozer.app"
+            PLIST="$APP/Contents/Info.plist"
+            test -d "$APP"
+            plutil -extract LSMinimumSystemVersion raw "$PLIST"
+            plutil -extract CFBundleShortVersionString raw "$PLIST"
+            ls "$APP/Contents/Frameworks"
+            lipo -archs "$APP/Contents/MacOS/Dozer"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+          done
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: Dozer-${{ github.sha }}
+          path: build/DerivedData/Build/Products/Release/Dozer.app
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: xcodebuild-logs
+          path: build/xcodebuild-*.log
+          if-no-files-found: ignore
+
+  lint:
+    name: SwiftLint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: ghcr.io/realm/swiftlint:0.65.1
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint
+        run: swiftlint lint --reporter github-actions-logging

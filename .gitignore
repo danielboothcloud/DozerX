@@ -1,15 +1,14 @@
 build/
 .build/
+DerivedData/
 Releases/
 Dozer.xcodeproj/
 Credentials/
-Carthage/
+.DS_Store
+xcuserdata/
 
 # Fastlane
 fastlane/
 fastlaneLegacy/
 Gemfile
 Gemfile.lock
-
-# Swiftgen
-Dozer/Other/Generated/

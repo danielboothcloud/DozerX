@@ -3,20 +3,20 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import Cocoa
-import Preferences
-import MASShortcut
-import LaunchAtLogin
-import Sparkle
 import Defaults
+import KeyboardShortcuts
+import LaunchAtLogin
+import Settings
+import Sparkle
 
-final class General: NSViewController, PreferencePane {
-    let preferencePaneIdentifier = Preferences.PaneIdentifier.general
-    let preferencePaneTitle: String = "General"
-    let toolbarItemIcon = NSImage(named: NSImage.preferencesGeneralName)!
+final class General: NSViewController, SettingsPane {
+    let paneIdentifier = Settings.PaneIdentifier.general
+    let paneTitle: String = "General"
+    let toolbarItemIcon: NSImage = NSImage(named: NSImage.preferencesGeneralName) ?? NSImage()
 
     override var nibName: NSNib.Name? { "General" }
 
-    fileprivate var userShortCut: MASShortcut!
+    private var updater: SPUUpdater { appDelegate.updaterController.updater }
 
     @IBOutlet private var LaunchAtLoginCheckbox: NSButton!
     @IBOutlet private var CheckForUpdatesCheckbox: NSButton!
@@ -28,7 +28,8 @@ final class General: NSViewController, PreferencePane {
     @IBOutlet private var ShowIconAndMenuCheckbox: NSButton!
     @IBOutlet private var FontSizePopUpButton: NSPopUpButton!
     @IBOutlet private var ButtonPaddingPopUpButton: NSPopUpButton!
-    @IBOutlet private var ToggleMenuItemsView: MASShortcutView!
+    /// Placeholder view in General.xib. The shortcut recorder fills it.
+    @IBOutlet private var ToggleMenuItemsView: NSView!
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -36,11 +37,7 @@ final class General: NSViewController, PreferencePane {
         LaunchAtLoginCheckbox.focusRingType = .none
 
         LaunchAtLoginCheckbox.isChecked = LaunchAtLogin.isEnabled
-        if SUUpdater.shared() != nil {
-            CheckForUpdatesCheckbox.isChecked = SUUpdater.shared()!.automaticallyChecksForUpdates
-        } else {
-            CheckForUpdatesCheckbox.isChecked = false
-        }
+        CheckForUpdatesCheckbox.isChecked = updater.automaticallyChecksForUpdates
 
         HideStatusBarIconsAtLaunchCheckbox.isChecked = Defaults[.hideAtLaunchEnabled]
         HideStatusBarIconsAfterDelayCheckbox.isChecked = Defaults[.hideAfterDelayEnabled]
@@ -51,26 +48,31 @@ final class General: NSViewController, PreferencePane {
         FontSizePopUpButton.selectItem(withTitle: "\(Int(Defaults[.iconSize])) px")
         ButtonPaddingPopUpButton.selectItem(withTitle: "\(Int(Defaults[.buttonPadding])) px")
 
-        ToggleMenuItemsView.associatedUserDefaultsKey = UserDefaultKeys.Shortcuts.ToggleMenuItems
-        view.addSubview(ToggleMenuItemsView)
+        addShortcutRecorder()
         configureEnabledNoIconCheckbox()
+    }
 
-        ToggleMenuItemsView.shortcutValueChange = { _ -> Void in
-            self.userShortCut = self.ToggleMenuItemsView.shortcutValue
-            self.configureEnabledNoIconCheckbox()
+    private func addShortcutRecorder() {
+        let recorder = KeyboardShortcuts.RecorderCocoa(for: .toggleMenuItems) { [weak self] _ in
+            self?.configureEnabledNoIconCheckbox()
         }
+        recorder.translatesAutoresizingMaskIntoConstraints = false
+        ToggleMenuItemsView.addSubview(recorder)
+        NSLayoutConstraint.activate([
+            recorder.leadingAnchor.constraint(equalTo: ToggleMenuItemsView.leadingAnchor),
+            recorder.trailingAnchor.constraint(equalTo: ToggleMenuItemsView.trailingAnchor),
+            recorder.centerYAnchor.constraint(equalTo: ToggleMenuItemsView.centerYAnchor)
+        ])
     }
 
     @IBAction private func launchAtLoginClicked(_ sender: NSButton) {
         LaunchAtLogin.isEnabled = (sender.state == .on)
+        // Show the real state if macOS did not accept the change.
+        LaunchAtLoginCheckbox.isChecked = LaunchAtLogin.isEnabled
     }
 
     @IBAction private func automaticallyCheckForUpdatesClicked(_ sender: NSButton) {
-        guard SUUpdater.shared() != nil else {
-            CheckForUpdatesCheckbox.isChecked = false
-            return
-        }
-        SUUpdater.shared()!.automaticallyChecksForUpdates = CheckForUpdatesCheckbox.isChecked
+        updater.automaticallyChecksForUpdates = CheckForUpdatesCheckbox.isChecked
     }
 
     @IBAction private func hideStatusBarIconsAtLaunchClicked(_ sender: NSButton) {
@@ -108,12 +110,8 @@ final class General: NSViewController, PreferencePane {
 
     /// disables the noIcon-checkbox if no shortcut is set and keeps track whether shortcut is set
     private func configureEnabledNoIconCheckbox() {
-        if ToggleMenuItemsView.shortcutValue == nil {
-            HideBothDozerIconsCheckbox.isEnabled = false
-            Defaults[.isShortcutSet] = false
-        } else {
-            HideBothDozerIconsCheckbox.isEnabled = true
-            Defaults[.isShortcutSet] = true
-        }
+        let isShortcutSet = KeyboardShortcuts.getShortcut(for: .toggleMenuItems) != nil
+        HideBothDozerIconsCheckbox.isEnabled = isShortcutSet
+        Defaults[.isShortcutSet] = isShortcutSet
     }
 }

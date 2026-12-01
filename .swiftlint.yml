@@ -1,5 +1,4 @@
-whitelist_rules:
-  - anyobject_protocol
+only_rules:
   - array_init
   - attributes
   - block_based_kvo
@@ -39,7 +38,6 @@ whitelist_rules:
   - identifier_name
   - implicit_getter
   - implicit_return
-  - inert_defer
   - is_disjoint
   - joined_default_parameter
   - last_where
@@ -68,7 +66,7 @@ whitelist_rules:
   - object_literal
   - opening_brace
   - operator_usage_whitespace
-  - operator_whitespace
+  - function_name_whitespace
   - overridden_super_call
   - pattern_matching_keywords
   - private_action
@@ -79,7 +77,7 @@ whitelist_rules:
   - redundant_discardable_let
   - redundant_nil_coalescing
   - redundant_objc_attribute
-  - redundant_optional_initialization
+  - implicit_optional_initialization
   - redundant_set_access_control
   - redundant_string_enum_value
   - redundant_type_annotation
@@ -118,16 +116,13 @@ whitelist_rules:
   - vertical_whitespace_closing_braces
   - vertical_whitespace_opening_braces
   - void_return
-  - weak_computed_property
   - weak_delegate
   - xct_specific_matcher
   - xctfail_message
   - yoda_condition
 analyzer_rules:
   - unused_import
-  - unused_private_declaration
-force_cast: warning
-force_unwrapping: warning
+  - unused_declaration
 number_separator:
   minimum_length: 5
 object_literal:
@@ -141,7 +136,7 @@ identifier_name:
   min_length:
     warning: 2
     error: 2
-  validates_start_with_lowercase: false
+  validates_start_with_lowercase: off
   allowed_symbols:
     - '_'
   excluded:
@@ -154,4 +149,4 @@ identifier_name:
     - 'y1'
     - 'y2'
 included:
-    - Dozer
+  - Dozer

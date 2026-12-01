@@ -3,21 +3,30 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import Cocoa
-import MASShortcut
+import KeyboardShortcuts
+import Settings
 import Sparkle
-import Defaults
-import Preferences
-
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Sparkle 2 updater. It starts at launch and checks for updates when the user allows it.
+    let updaterController = SPUStandardUpdaterController(
+        startingUpdater: true,
+        updaterDelegate: nil,
+        userDriverDelegate: nil
+    )
+
     func applicationDidFinishLaunching(_: Notification) {
-        MASShortcutBinder.shared()?.bindShortcut(withDefaultsKey: UserDefaultKeys.Shortcuts.ToggleMenuItems) { () in
+        // Do these steps before the first read of the settings.
+        SettingsMigration.migrateButtonPadding()
+        SettingsMigration.syncShortcutState()
+
+        KeyboardShortcuts.onKeyDown(for: .toggleMenuItems) {
             DozerIcons.shared.toggle()
         }
 
-        // Initalize Dozer Icons
+        // Initialize Dozer Icons
         _ = DozerIcons.shared
-        
+
         // If enabled hide menu bar icons at launch
         DozerIcons.shared.hideAtLaunch()
 
@@ -30,13 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    lazy var preferences: [PreferencePane] = [
+    lazy var settingsPanes: [SettingsPane] = [
         Dozer(),
         General()
     ]
 
-    lazy var preferencesWindowController = PreferencesWindowController(
-        preferencePanes: preferences,
+    lazy var settingsWindowController = SettingsWindowController(
+        panes: settingsPanes,
         style: .toolbarItems,
         animated: true,
         hidesToolbarForSingleItem: true

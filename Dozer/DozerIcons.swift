@@ -5,17 +5,19 @@
 import Cocoa
 import Defaults
 
+@MainActor
 public final class DozerIcons {
-    static var shared = DozerIcons()
+    static let shared = DozerIcons()
     private var dozerIcons: [HelperstatusIcon] = []
-    private var timerToCheckUserInteraction = Timer()
-    private var timerToHideDozerIcons = Timer()
-    private var previousApp = NSRunningApplication()
+    private var timerToCheckUserInteraction: Timer?
+    private var timerToHideDozerIcons: Timer?
+    private var previousApp: NSRunningApplication?
+    private var shortcutObservation: Task<Void, Never>?
 
     private init() {
         dozerIcons.append(NormalStatusIcon())
 
-        if !hideBothDozerIcons  || !Defaults[.isShortcutSet] {
+        if !hideBothDozerIcons || !Defaults[.isShortcutSet] {
             dozerIcons.append(NormalStatusIcon())
         }
 
@@ -27,10 +29,13 @@ public final class DozerIcons {
             startTimer()
         }
 
-        Defaults.observe(.isShortcutSet) { change in
-            self.triggerHideBothDozerIcons()
+        // Defaults 4 called the observer one time at once (`.initial`). Do the same here.
+        triggerHideBothDozerIcons()
+        shortcutObservation = Task { [weak self] in
+            for await _ in Defaults.updates(.isShortcutSet, initial: false) {
+                self?.triggerHideBothDozerIcons()
+            }
         }
-        .tieToLifetime(of: self)
     }
 
     private func startUserInteractionTimer() {
@@ -38,15 +43,22 @@ public final class DozerIcons {
             stopUserInteractionTimer()
             return
         }
-        timerToCheckUserInteraction = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            if self.isUserInteractingWithStatusBar() {
-                self.resetTimer()
+        timerToCheckUserInteraction?.invalidate()
+        timerToCheckUserInteraction = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else {
+                    return
+                }
+                if self.isUserInteractingWithStatusBar() {
+                    self.resetTimer()
+                }
             }
         }
     }
 
     private func stopUserInteractionTimer() {
-        timerToCheckUserInteraction.invalidate()
+        timerToCheckUserInteraction?.invalidate()
+        timerToCheckUserInteraction = nil
     }
 
     // MARK: Observe changes to settings
@@ -75,7 +87,7 @@ public final class DozerIcons {
     }
 
     public func triggerHideBothDozerIcons() {
-        let normalStatusIconsCount = dozerIcons.filter { $0.type == .normal}.count
+        let normalStatusIconsCount = dozerIcons.filter { $0.type == .normal }.count
         if hideBothDozerIcons && Defaults[.isShortcutSet] {
             if normalStatusIconsCount == 2 {
                 let rightDozerIconXPos = get(dozerIcon: .normalRight).xPositionOnScreen
@@ -107,7 +119,7 @@ public final class DozerIcons {
             Defaults[.showIconAndMenuEnabled] = self.enableIconAndMenu
             if self.enableIconAndMenu == false {
                 _ = DozerIcons.toggleDockIcon(showIcon: false)
-                appDelegate.preferencesWindowController.show(preferencePane: .general)
+                appDelegate.settingsWindowController.show(pane: .general)
             }
         }
     }
@@ -142,13 +154,13 @@ public final class DozerIcons {
     }
 
     public func hideAtLaunch() {
-        if hideStatusBarIconsAtLaunch {
-            if #available(macOS 11.0, *) {
-                Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { _ in
-                   self.hide()
-                }
-            } else {
-                self.hide()
+        guard hideStatusBarIconsAtLaunch else {
+            return
+        }
+        // Wait a short time, so that the status items have a position in the menu bar.
+        Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.hide()
             }
         }
     }
@@ -181,12 +193,13 @@ public final class DozerIcons {
     }
 
     public func showIconAndMenu() {
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != AppInfo.bundleIdentifier {
-            previousApp = NSWorkspace.shared.frontmostApplication!
+        if let frontmostApp = NSWorkspace.shared.frontmostApplication,
+            frontmostApp.bundleIdentifier != AppInfo.bundleIdentifier {
+            previousApp = frontmostApp
         }
         if Defaults[.showIconAndMenuEnabled] {
             _ = DozerIcons.toggleDockIcon(showIcon: true)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
         }
     }
 
@@ -194,7 +207,7 @@ public final class DozerIcons {
         if Defaults[.showIconAndMenuEnabled] {
             _ = DozerIcons.toggleDockIcon(showIcon: false)
             if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AppInfo.bundleIdentifier {
-                previousApp.activate()
+                previousApp?.activate(from: .current, options: [])
             }
         }
     }
@@ -210,19 +223,10 @@ public final class DozerIcons {
     public func handleOptionClick() {
         showIconAndMenu()
         if get(dozerIcon: .normalLeft).isShown {
-            DozerIcons.shared.perform(
-                action: .toggle,
-                statusIcon: .remove
-            )
+            perform(action: .toggle, statusIcon: .remove)
         } else {
-            DozerIcons.shared.perform(
-                action: .show,
-                statusIcon: .normalLeft
-            )
-            DozerIcons.shared.perform(
-                action: .show,
-                statusIcon: .remove
-            )
+            perform(action: .show, statusIcon: .normalLeft)
+            perform(action: .show, statusIcon: .remove)
         }
         stopUserInteractionTimer()
         startUserInteractionTimer()
@@ -231,7 +235,6 @@ public final class DozerIcons {
 
     // MARK: Show/hide lifecycle
     private func didShowStatusBarIcons() {
-        //startTimer()
         startUserInteractionTimer()
     }
 
@@ -251,7 +254,7 @@ public final class DozerIcons {
             return
         }
 
-        DozerIcons.shared.hide()
+        hide()
     }
 
     // MARK: timerToHideDozerIcons methods
@@ -260,18 +263,22 @@ public final class DozerIcons {
             stopTimer()
             return
         }
-        timerToHideDozerIcons = Timer.scheduledTimer(withTimeInterval: Defaults[.hideAfterDelay], repeats: false) { (_: Timer) -> Void in
-            self.willHideStatusBarIcons()
+        timerToHideDozerIcons?.invalidate()
+        timerToHideDozerIcons = Timer.scheduledTimer(withTimeInterval: Defaults[.hideAfterDelay], repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.willHideStatusBarIcons()
+            }
         }
     }
 
     private func stopTimer() {
-        timerToHideDozerIcons.invalidate()
+        timerToHideDozerIcons?.invalidate()
+        timerToHideDozerIcons = nil
     }
 
     func resetTimer() {
-        self.stopTimer()
-        self.startTimer()
+        stopTimer()
+        startTimer()
     }
 
     // MARK: Private methods
@@ -295,10 +302,9 @@ public final class DozerIcons {
 
     /// Will crash if trying to get ´DozerIcon´ which does not exist in the menu bar
     private func get(dozerIcon: DozerIcon) -> HelperstatusIcon {
-        var normalStatusIconsXPosition: [CGFloat] = []
-        for statusIcon in dozerIcons where statusIcon.type == .normal {
-            normalStatusIconsXPosition.append(statusIcon.xPositionOnScreen)
-        }
+        let normalStatusIconsXPosition: [CGFloat] = dozerIcons
+            .filter { $0.type == .normal }
+            .map(\.xPositionOnScreen)
         switch dozerIcon {
         case .remove:
             guard let removeStatusIcon = dozerIcons.first(where: { $0.type == .remove }) else {
@@ -321,9 +327,9 @@ public final class DozerIcons {
     /// hide and show dock icon and thus its menu bar: to free up space to show more menu bar icons
     public class func toggleDockIcon(showIcon state: Bool) -> Bool {
         if state {
-            return NSApp.setActivationPolicy(NSApplication.ActivationPolicy.regular)
+            return NSApp.setActivationPolicy(.regular)
         } else {
-            return NSApp.setActivationPolicy(NSApplication.ActivationPolicy.accessory)
+            return NSApp.setActivationPolicy(.accessory)
         }
     }
 
@@ -331,31 +337,20 @@ public final class DozerIcons {
     ///
     /// - Returns: Returns whether the user is interacting with the menu bar or not
     private func isUserInteractingWithStatusBar() -> Bool {
-        let windowListType = CGWindowListOption.optionOnScreenOnly
-        guard let windowInfoList = CGWindowListCopyWindowInfo(windowListType, kCGNullWindowID) as NSArray? as? [[String: AnyObject]] else {
+        guard let windowInfoList = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
-        var statusBarAppsWindowInfo: [Window] = []
+        let windows = windowInfoList.compactMap(Window.init)
 
-        for windowInfo in windowInfoList {
-            guard let window = Window(windowInfo),
-                // If the preferences window are close to the menu bar it won't auto hide
-                window.owner != "Dozer" else {
-                    continue
-            }
+        // If the settings window is close to the menu bar it won't auto hide
+        let statusBarAppsWindowInfo = windows.filter { $0.isStatusIcon && $0.owner != "Dozer" }
 
-            if window.isStatusIcon {
-                statusBarAppsWindowInfo.append(window)
-            }
-        }
-
-        for windowInfo in windowInfoList {
-            guard let window = Window(windowInfo) else { continue }
-            guard window.isStatusIcon == false else { continue }
-
+        for window in windows where !window.isStatusIcon {
             for statusBarApp in statusBarAppsWindowInfo {
                 guard statusBarApp.owner == window.owner else { continue }
-                guard (statusBarApp.y + 22...statusBarApp.y + 30).contains(window.y) else { continue }
+                // A menu opens just below its status icon.
+                let menuTop = statusBarApp.y + statusBarApp.height
+                guard (menuTop...menuTop + 8).contains(window.y) else { continue }
 
                 return true
             }
@@ -365,48 +360,39 @@ public final class DozerIcons {
     }
 
     /// Wrapper class for CGWindowList
-    private class Window {
-        var x: Int = 0
-        var y: Int = 0
-        var width: Int = 0
-        var height: Int = 0
+    private struct Window {
+        /// `kCGStatusWindowLevel`: the window level of menu bar status items.
+        private static let statusWindowLevel = Int(CGWindowLevelForKey(.statusWindow))
+        /// Status items are 22 pt high on a standard menu bar and taller on a menu bar with a notch.
+        private static let statusIconHeights = 22...44
 
-        var level: Int
-        var owner: String
+        let x: Int
+        let y: Int
+        let width: Int
+        let height: Int
+        let level: Int
+        let owner: String
 
-        init?(_ windowInfo: [String: AnyObject]) {
-            guard let level = windowInfo[kCGWindowLayer as String] as? Int else {
-                return nil
-            }
-            guard let owner = windowInfo[kCGWindowOwnerName as String] as? String else {
+        init?(_ windowInfo: [String: Any]) {
+            guard
+                let level = windowInfo[kCGWindowLayer as String] as? Int,
+                let owner = windowInfo[kCGWindowOwnerName as String] as? String,
+                let boundsInfo = windowInfo[kCGWindowBounds as String] as? NSDictionary,
+                let bounds = CGRect(dictionaryRepresentation: boundsInfo)
+            else {
                 return nil
             }
 
             self.level = level
             self.owner = owner
-
-            let bounds: [String: Int] = windowInfo[kCGWindowBounds as String] as! [String: Int]
-            for item in bounds {
-                switch item.key {
-                case "X":
-                    x = item.value
-                case "Y":
-                    y = item.value
-                case "Width":
-                    width = item.value
-                case "Height":
-                    height = item.value
-                default:
-                    continue
-                }
-            }
+            x = Int(bounds.origin.x)
+            y = Int(bounds.origin.y)
+            width = Int(bounds.width)
+            height = Int(bounds.height)
         }
 
         var isStatusIcon: Bool {
-            guard level == 25 && height == 22 else {
-                return false
-            }
-            return true
+            level == Self.statusWindowLevel && Self.statusIconHeights.contains(height)
         }
     }
 }

@@ -19,16 +19,17 @@ extension NSButton {
 struct Icons {
     var helperstatusIcon: NSImage {
         let size = Defaults[.iconSize]
-        return create(image: Assets.helperStatusItemIcon.name, size, size)
+        return create(size, size)
     }
 
     var removeStatusIcon: NSImage {
         let size = Defaults[.iconSize] / 2
-        return create(image: Assets.helperStatusItemIcon.name, size, size)
+        return create(size, size)
     }
 
-    private func create(image name: String, _ width: Int, _ height: Int) -> NSImage {
-        guard let image = Bundle.main.image(forResource: NSImage.Name(name)) else {
+    /// Each status icon gets its own image copy, because each icon sets its own size.
+    private func create(_ width: Int, _ height: Int) -> NSImage {
+        guard let image = NSImage(resource: .helperStatusItemIcon).copy() as? NSImage else {
             fatalError("get image failed")
         }
         image.size = NSSize(width: width, height: height)

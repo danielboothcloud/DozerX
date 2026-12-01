@@ -2,50 +2,73 @@ name: Dozer
 options:
   usesTabs: false
   tabWidth: 4
+  indentWidth: 4
   createIntermediateGroups: true
-  xcodeVersion: 10.2.1
-  deploymentTarget: 10.13
+  xcodeVersion: "26.0"
+  deploymentTarget:
+    macOS: "26.0"
+packages:
+  Defaults:
+    url: https://github.com/sindresorhus/Defaults
+    exactVersion: 9.0.9
+  Settings:
+    url: https://github.com/sindresorhus/Settings
+    exactVersion: 3.1.1
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    exactVersion: 3.1.0
+  LaunchAtLogin:
+    url: https://github.com/sindresorhus/LaunchAtLogin-Modern
+    exactVersion: 1.1.0
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 targets:
   Dozer:
     type: application
     platform: macOS
-    deploymentTarget: 
-      macOS: 10.13
+    deploymentTarget: "26.0"
     configFiles:
       Debug: Configs/Debug.xcconfig
       Release: Configs/Release.xcconfig
     sources:
-      - Dozer
-    postBuildScripts:
-      - path: Scripts/LaunchAtLogin.sh
-        name: Launch At Login
-        runOnlyWhenInstalling: true
-      - path: Scripts/SignFrameworks.sh
-        name: Sign Frameworks
-        runOnlyWhenInstalling: true
-        runOnlyWhenInstalling: true
-      - script: /usr/local/bin/swiftgen
-        name: Generate files using SwiftGen
+      - path: Dozer
+    postCompileScripts:
       - path: Scripts/Swiftlint.sh
-        name: Swiftlint
+        name: SwiftLint
+        basedOnDependencyAnalysis: false
     settings:
       base:
+        PRODUCT_NAME: Dozer
+        PRODUCT_BUNDLE_IDENTIFIER: com.mortennn.Dozer
+        INFOPLIST_FILE: Dozer/Other/Info.plist
         CODE_SIGN_ENTITLEMENTS: Dozer/Other/Dozer.entitlements
-        PRODUCT_BUNDLE_IDENTIFIER: "com.mortennn.Dozer"
-        SWIFT_VERSION: 5
-        DEBUG_INFORMATION_FORMAT: "dwarf-with-dsym"
-        ENABLE_HARDENED_RUNTIME: true
-        MACOSX_DEPLOYMENT_TARGET: 10.13
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+        SWIFT_VERSION: "5.0"
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         VERSIONING_SYSTEM: apple-generic
-        CURRENT_PROJECT_VERSION: 30
+        MARKETING_VERSION: 5.0.0
+        CURRENT_PROJECT_VERSION: 31
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        DEAD_CODE_STRIPPING: YES
+        COMBINE_HIDPI_IMAGES: YES
     dependencies:
-      - carthage: LaunchAtLogin
-      - carthage: Defaults
-      - carthage: Preferences
-      - carthage: MASShortcut
-      - carthage: Sparkle
+      - package: Defaults
+      - package: Settings
+      - package: KeyboardShortcuts
+      - package: LaunchAtLogin
+      - package: Sparkle
 schemes:
   Dozer:
     build:
       targets:
         Dozer: all
+    run:
+      config: Debug
+    archive:
+      config: Release

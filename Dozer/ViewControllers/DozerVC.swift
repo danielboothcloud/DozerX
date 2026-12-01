@@ -3,13 +3,13 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import Cocoa
+import Settings
 import Sparkle
-import Preferences
 
-final class Dozer: NSViewController, PreferencePane {
-    let preferencePaneIdentifier = Preferences.PaneIdentifier.dozer
-    let preferencePaneTitle: String = "Dozer"
-    let toolbarItemIcon = NSImage(named: "AppIcon")!
+final class Dozer: NSViewController, SettingsPane {
+    let paneIdentifier = Settings.PaneIdentifier.dozer
+    let paneTitle: String = "Dozer"
+    let toolbarItemIcon: NSImage = NSImage(named: NSImage.applicationIconName) ?? NSImage()
 
     override var nibName: NSNib.Name? { "Dozer" }
 
@@ -25,9 +25,10 @@ final class Dozer: NSViewController, PreferencePane {
             versionLabel.stringValue = "\(releaseVersionNumber) (\(buildVersionNumber))"
         }
 
-        checkForUpdates.target = SUUpdater.shared()!
-        checkForUpdates.action = #selector(SUUpdater.shared()!.checkForUpdates(_:))
+        checkForUpdates.target = appDelegate.updaterController
+        checkForUpdates.action = #selector(SPUStandardUpdaterController.checkForUpdates(_:))
 
-        quit.action = #selector(NSApp.terminate(_:))
+        quit.target = NSApp
+        quit.action = #selector(NSApplication.terminate(_:))
     }
 }

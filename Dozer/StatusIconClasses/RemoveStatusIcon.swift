@@ -20,7 +20,7 @@ class RemoveStatusIcon: HelperstatusIcon {
         case .leftMouseDown:
             DozerIcons.shared.toggleRemove()
         case .rightMouseDown:
-            appDelegate.preferencesWindowController.show(preferencePane: .general)
+            appDelegate.settingsWindowController.show(pane: .general)
         default:
             break
         }
@@ -30,7 +30,8 @@ class RemoveStatusIcon: HelperstatusIcon {
         guard let statusIconButton = statusIcon.button else {
             fatalError("helper status item button failed")
         }
-        statusIconButton.image = Icons().removeStatusIcon
-        statusIconButton.image!.isTemplate = true
+        let image = Icons().removeStatusIcon
+        image.isTemplate = true
+        statusIconButton.image = image
     }
 }

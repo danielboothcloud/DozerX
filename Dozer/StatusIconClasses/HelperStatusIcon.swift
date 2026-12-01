@@ -5,13 +5,14 @@
 import Cocoa
 import Defaults
 
-private struct StatusIconLength {
+private enum StatusIconLength {
     static var show: CGFloat {
         Defaults[.buttonPadding]
     }
     static let hide: CGFloat = 10_000
 }
 
+@MainActor
 class HelperstatusIcon {
     var type: StatusIconType
 
@@ -20,12 +21,13 @@ class HelperstatusIcon {
     init() {
         type = .normal
         statusIcon.length = StatusIconLength.show
-        statusIcon.highlightMode = false
 
         guard let statusIconButton = statusIcon.button else {
             fatalError("helper status item button failed")
         }
 
+        // Replaces the deprecated `NSStatusItem.highlightMode = false`.
+        (statusIconButton.cell as? NSButtonCell)?.highlightsBy = []
         statusIconButton.target = self
         statusIconButton.action = #selector(statusIconClicked(_:))
         setIcon()
@@ -56,8 +58,9 @@ class HelperstatusIcon {
         guard let statusIconButton = statusIcon.button else {
             fatalError("helper status item button failed")
         }
-        statusIconButton.image = Icons().helperstatusIcon
-        statusIconButton.image!.isTemplate = true
+        let image = Icons().helperstatusIcon
+        image.isTemplate = true
+        statusIconButton.image = image
     }
 
     func setSize() {

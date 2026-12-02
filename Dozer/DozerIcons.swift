@@ -9,8 +9,12 @@ import Defaults
 public final class DozerIcons {
     static let shared = DozerIcons()
     private var dozerIcons: [HelperstatusIcon] = []
-    /// Hides the icons to the left of the left dot. See `WallStatusItem`.
+    /// Hides the icons to the left of the left dot on macOS 26. See `WallStatusItem`.
     private let wall: WallStatusItem
+    /// Hides the icons on macOS 27 and later. It is nil on macOS 26.
+    private let menuBar27: MenuBar27Hider?
+    /// True while the icons to the left of the left dot are hidden.
+    private var isMainGroupHidden = false
     private var timerToCheckUserInteraction: Timer?
     private var timerToHideDozerIcons: Timer?
     private var previousApp: NSRunningApplication?
@@ -25,6 +29,16 @@ public final class DozerIcons {
     }
 
     private init() {
+        let hider27 = MenuBar27Hider.makeIfSupported()
+        menuBar27 = hider27
+        RemoveStatusIcon.stretchesToHide = hider27 == nil
+        let method = hider27 == nil ? "wall" : "allow-list"
+        Log.icons.info("""
+            macOS \(ProcessInfo.processInfo.operatingSystemVersionString, privacy: .public), \
+            method=\(method, privacy: .public), \
+            app=\(Bundle.main.bundlePath, privacy: .public)
+            """)
+
         // Start positions: both dots at the right end of the menu bar, Dot-1 to the right
         // of Dot-2. The remove dot is to the left of them. The user can move them with
         // Command-drag, and macOS then saves the new positions.
@@ -174,8 +188,13 @@ public final class DozerIcons {
     // MARK: Public methods
     public func hide() {
         perform(action: .hide, statusIcon: .remove)
-        // Put the wall next to the left dot before the dot can collapse ("no icon" mode).
-        wall.hideIcons(leftOf: get(dozerIcon: .normalLeft))
+        isMainGroupHidden = true
+        // Hide the icons before the dot can collapse ("no icon" mode).
+        if menuBar27 != nil {
+            updateMenuBar27()
+        } else {
+            wall.hideIcons(leftOf: get(dozerIcon: .normalLeft))
+        }
         if Defaults[.noIconMode] && Defaults[.isShortcutSet] {
             perform(action: .hide, statusIcon: .normalRight)
         }
@@ -202,13 +221,14 @@ public final class DozerIcons {
         if Defaults[.noIconMode] {
             perform(action: .show, statusIcon: .normalRight)
         }
-        wall.showIcons()
+        isMainGroupHidden = false
+        showMainGroup()
         didShowStatusBarIcons()
         showIconAndMenu()
     }
 
     public func toggle() {
-        if wall.isHidingIcons {
+        if isMainGroupHidden {
             show()
         } else {
             hide()
@@ -220,6 +240,34 @@ public final class DozerIcons {
             perform(action: .hide, statusIcon: .remove)
         } else {
             perform(action: .show, statusIcon: .remove)
+        }
+        updateMenuBar27()
+    }
+
+    /// Shows the icons between the left dot and the remove dot.
+    private func showMainGroup() {
+        if menuBar27 != nil {
+            updateMenuBar27()
+        } else {
+            wall.showIcons()
+        }
+    }
+
+    /// macOS 27: applies the allow-list for the current state.
+    /// - Main group hidden: hide the icons to the left of the left dot.
+    /// - Remove dot "hidden": hide the icons to the left of the remove dot.
+    /// - Else: show all icons.
+    private func updateMenuBar27() {
+        guard let menuBar27 else {
+            return
+        }
+        let removeDot = dozerIcons.first { $0.type == .remove }
+        if isMainGroupHidden {
+            menuBar27.hideItems(leftOf: get(dozerIcon: .normalLeft), dots: dozerIcons)
+        } else if Defaults[.removeDozerIconEnabled], let removeDot, !removeDot.isShown {
+            menuBar27.hideItems(leftOf: removeDot, dots: dozerIcons)
+        } else {
+            menuBar27.showAllItems()
         }
     }
 
@@ -248,18 +296,21 @@ public final class DozerIcons {
         perform(action: .show, statusIcon: .remove)
         perform(action: .show, statusIcon: .normalLeft)
         perform(action: .show, statusIcon: .normalRight)
-        wall.showIcons()
+        isMainGroupHidden = false
+        showMainGroup()
         didShowStatusBarIcons()
     }
 
     public func handleOptionClick() {
         showIconAndMenu()
-        if !wall.isHidingIcons {
+        if !isMainGroupHidden {
             perform(action: .toggle, statusIcon: .remove)
+            updateMenuBar27()
         } else {
             perform(action: .show, statusIcon: .normalLeft)
             perform(action: .show, statusIcon: .remove)
-            wall.showIcons()
+            isMainGroupHidden = false
+            showMainGroup()
         }
         stopUserInteractionTimer()
         startUserInteractionTimer()

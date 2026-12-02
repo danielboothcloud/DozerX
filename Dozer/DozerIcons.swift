@@ -25,6 +25,13 @@ public final class DozerIcons {
     }
 
     private init() {
+        // Start positions: both dots at the right end of the menu bar, Dot-1 to the right
+        // of Dot-2. The remove dot is to the left of them. The user can move them with
+        // Command-drag, and macOS then saves the new positions.
+        StatusItemPosition.setStartPosition(0, for: Self.normalDotNames[0])
+        StatusItemPosition.setStartPosition(10, for: Self.normalDotNames[1])
+        StatusItemPosition.setStartPosition(20, for: RemoveStatusIcon.autosaveName)
+
         var icons: [HelperstatusIcon] = []
         icons.append(NormalStatusIcon(autosaveName: Self.freeNormalDotName(in: icons)))
 
@@ -39,6 +46,9 @@ public final class DozerIcons {
         // Create the wall after the dots. Then macOS places the dots first.
         wall = WallStatusItem()
         dozerIcons = icons
+        for icon in icons {
+            Log.icons.info("dot \(icon.autosaveName, privacy: .public) saved=\(icon.savedPosition ?? -1, privacy: .public)")
+        }
 
         if hideStatusBarIconsAfterDelay {
             startTimer()
@@ -105,8 +115,9 @@ public final class DozerIcons {
         let normalStatusIconsCount = dozerIcons.filter { $0.type == .normal }.count
         if hideBothDozerIcons && Defaults[.isShortcutSet] {
             if normalStatusIconsCount == 2 {
-                let rightDozerIconXPos = get(dozerIcon: .normalRight).xPositionOnScreen
-                dozerIcons.removeAll { $0.xPositionOnScreen == rightDozerIconXPos }
+                let rightDozerIcon = get(dozerIcon: .normalRight)
+                rightDozerIcon.remove()
+                dozerIcons.removeAll { $0 === rightDozerIcon }
             }
         } else if !hideBothDozerIcons && Defaults[.isShortcutSet] || !Defaults[.isShortcutSet] {
             if normalStatusIconsCount == 1 {
@@ -123,6 +134,9 @@ public final class DozerIcons {
             if enableRemoveDozerIcon {
                 dozerIcons.append(RemoveStatusIcon())
             } else {
+                for icon in dozerIcons where icon.type == .remove {
+                    icon.remove()
+                }
                 dozerIcons.removeAll { $0.type == .remove }
             }
             showAll()
@@ -321,9 +335,11 @@ public final class DozerIcons {
 
     /// Will crash if trying to get ´DozerIcon´ which does not exist in the menu bar
     private func get(dozerIcon: DozerIcon) -> HelperstatusIcon {
-        let normalStatusIconsXPosition: [CGFloat] = dozerIcons
+        // Sort by saved position: a larger value is further to the left.
+        // On macOS 26 the window frames of status items are not real screen positions.
+        let normalIconsRightToLeft = dozerIcons
             .filter { $0.type == .normal }
-            .map(\.xPositionOnScreen)
+            .sorted { ($0.savedPosition ?? 0) < ($1.savedPosition ?? 0) }
         switch dozerIcon {
         case .remove:
             guard let removeStatusIcon = dozerIcons.first(where: { $0.type == .remove }) else {
@@ -331,12 +347,12 @@ public final class DozerIcons {
             }
             return removeStatusIcon
         case .normalLeft:
-            guard let leftStatusIcon = dozerIcons.first(where: { $0.xPositionOnScreen == normalStatusIconsXPosition.min() }) else {
+            guard let leftStatusIcon = normalIconsRightToLeft.last else {
                 fatalError("Failed getting status icon on the left")
             }
             return leftStatusIcon
         case .normalRight:
-            guard let rightStatusIcon = dozerIcons.first(where: { $0.xPositionOnScreen == normalStatusIconsXPosition.max() }) else {
+            guard let rightStatusIcon = normalIconsRightToLeft.first else {
                 fatalError("Failed getting status icon on the right")
             }
             return rightStatusIcon

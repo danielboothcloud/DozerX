@@ -13,6 +13,42 @@ enum StatusIconLength {
     static let expanded: CGFloat = 10_000
 }
 
+/// The positions that macOS saves for status items.
+///
+/// On macOS 26 the app cannot read the real screen position of its own status items:
+/// their window frames start at x = 0. So Dozer uses the saved positions.
+/// macOS saves a position under `NSStatusItem Preferred Position <autosave name>`.
+/// The value is the distance from the right end of the menu bar,
+/// so a larger value is further to the left. macOS updates the value when
+/// the user moves the item with Command-drag.
+@MainActor
+enum StatusItemPosition {
+    static func key(_ name: String) -> String {
+        "NSStatusItem Preferred Position \(name)"
+    }
+
+    static func saved(_ name: String) -> Double? {
+        guard !name.isEmpty else {
+            return nil
+        }
+        return (UserDefaults.standard.object(forKey: key(name)) as? NSNumber)?.doubleValue
+    }
+
+    static func set(_ position: Double, for name: String) {
+        UserDefaults.standard.set(position, forKey: key(name))
+    }
+
+    /// Writes a start position if macOS has no saved position for the item.
+    /// Call this before you create the item.
+    /// Without a start position, macOS puts a new item at the far left.
+    /// On a full menu bar, it is then off the screen or behind the notch.
+    static func setStartPosition(_ position: Double, for name: String) {
+        if saved(name) == nil {
+            set(position, for: name)
+        }
+    }
+}
+
 /// A Dozer dot in the menu bar.
 ///
 /// On macOS 26 a normal dot never stretches. macOS 26 does not draw a stretched item
@@ -93,15 +129,17 @@ class HelperstatusIcon {
     @objc
     func statusIconClicked(_ sender: AnyObject?) {}
 
+    /// Takes the dot out of the menu bar.
+    func remove() {
+        NSStatusBar.system.removeStatusItem(statusIcon)
+    }
+
     var autosaveName: String {
         statusIcon.autosaveName ?? ""
     }
 
-    var xPositionOnScreen: CGFloat {
-        guard let dozerIconFrame = statusIcon.button?.window?.frame else {
-            return 0
-        }
-        let dozerIconXPosition = dozerIconFrame.origin.x
-        return dozerIconXPosition
+    /// The saved position of the dot. A larger value is further to the left.
+    var savedPosition: Double? {
+        StatusItemPosition.saved(autosaveName)
     }
 }

@@ -342,8 +342,9 @@ public final class DozerIcons {
         }
         let windows = windowInfoList.compactMap(Window.init)
 
-        // If the settings window is close to the menu bar it won't auto hide
-        let statusBarAppsWindowInfo = windows.filter { $0.isStatusIcon && $0.owner != "Dozer" }
+        // Ignore the windows of this app. If the settings window is close to the menu bar, it does not stop auto hide.
+        let ownProcessID = Int(ProcessInfo.processInfo.processIdentifier)
+        let statusBarAppsWindowInfo = windows.filter { $0.isStatusIcon && $0.ownerProcessID != ownProcessID }
 
         for window in windows where !window.isStatusIcon {
             for statusBarApp in statusBarAppsWindowInfo {
@@ -372,11 +373,13 @@ public final class DozerIcons {
         let height: Int
         let level: Int
         let owner: String
+        let ownerProcessID: Int
 
         init?(_ windowInfo: [String: Any]) {
             guard
                 let level = windowInfo[kCGWindowLayer as String] as? Int,
                 let owner = windowInfo[kCGWindowOwnerName as String] as? String,
+                let ownerProcessID = windowInfo[kCGWindowOwnerPID as String] as? Int,
                 let boundsInfo = windowInfo[kCGWindowBounds as String] as? NSDictionary,
                 let bounds = CGRect(dictionaryRepresentation: boundsInfo)
             else {
@@ -385,6 +388,7 @@ public final class DozerIcons {
 
             self.level = level
             self.owner = owner
+            self.ownerProcessID = ownerProcessID
             x = Int(bounds.origin.x)
             y = Int(bounds.origin.y)
             width = Int(bounds.width)

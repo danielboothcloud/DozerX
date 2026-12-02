@@ -8,7 +8,7 @@ import Sparkle
 
 final class Dozer: NSViewController, SettingsPane {
     let paneIdentifier = Settings.PaneIdentifier.dozer
-    let paneTitle: String = "Dozer"
+    let paneTitle: String = "DozerX"
     let toolbarItemIcon: NSImage = NSImage(named: NSImage.applicationIconName) ?? NSImage()
 
     override var nibName: NSNib.Name? { "Dozer" }

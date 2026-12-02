@@ -39,7 +39,10 @@ targets:
         basedOnDependencyAnalysis: false
     settings:
       base:
-        PRODUCT_NAME: Dozer
+        # The app is DozerX.app. The Swift module stays "Dozer",
+        # because the XIB files use that module name.
+        PRODUCT_NAME: DozerX
+        PRODUCT_MODULE_NAME: Dozer
         PRODUCT_BUNDLE_IDENTIFIER: com.mortennn.Dozer
         INFOPLIST_FILE: Dozer/Other/Info.plist
         CODE_SIGN_ENTITLEMENTS: Dozer/Other/Dozer.entitlements

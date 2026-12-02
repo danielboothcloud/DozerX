@@ -7,6 +7,7 @@ Requirements:
 * macOS 26 Tahoe or later. Build with Xcode 26 or later.
 
 Changed:
+* The app is now DozerX.app. It comes as a DMG disk image (`DozerX-5.0.0.dmg`).
 * Swift Package Manager replaces Carthage. SwiftGen is removed.
 * Defaults 9.0.9, Settings 3.1.1 (was Preferences), KeyboardShortcuts 3.1.0 (was MASShortcut), LaunchAtLogin-Modern 1.1.0 and Sparkle 2.10.1.
 * Updates come from the DozerX appcast.

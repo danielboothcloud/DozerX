@@ -80,21 +80,46 @@ jobs:
       - name: Verify app bundles
         run: |
           for CONFIGURATION in Debug Release; do
-            APP="$PRODUCTS/$CONFIGURATION/Dozer.app"
+            APP="$PRODUCTS/$CONFIGURATION/DozerX.app"
             PLIST="$APP/Contents/Info.plist"
             test -d "$APP"
+            plutil -extract CFBundleName raw "$PLIST"
             plutil -extract LSMinimumSystemVersion raw "$PLIST"
             plutil -extract CFBundleShortVersionString raw "$PLIST"
             ls "$APP/Contents/Frameworks"
-            lipo -archs "$APP/Contents/MacOS/Dozer"
+            lipo -archs "$APP/Contents/MacOS/DozerX"
             codesign --verify --deep --strict --verbose=2 "$APP"
           done
 
-      - name: Upload app
+      - name: Make disk image
+        run: |
+          APP="$PRODUCTS/Release/DozerX.app"
+          VERSION=$(plutil -extract CFBundleShortVersionString raw \
+            "$APP/Contents/Info.plist")
+          DMG="build/DozerX-$VERSION.dmg"
+          STAGING=build/dmg
+          rm -rf "$STAGING"
+          mkdir -p "$STAGING"
+          ditto "$APP" "$STAGING/DozerX.app"
+          ln -s /Applications "$STAGING/Applications"
+          hdiutil create -volname DozerX -srcfolder "$STAGING" \
+            -fs HFS+ -format UDZO -ov "$DMG"
+          hdiutil verify "$DMG"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+
+      - name: Check disk image
+        run: |
+          MOUNT=$(mktemp -d)
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
+          ls -la "$MOUNT"
+          codesign --verify --deep --strict "$MOUNT/DozerX.app"
+          hdiutil detach "$MOUNT"
+
+      - name: Upload disk image
         uses: actions/upload-artifact@v7
         with:
-          name: Dozer-${{ github.sha }}
-          path: build/DerivedData/Build/Products/Release/Dozer.app
+          path: ${{ env.DMG }}
+          archive: false
 
       - name: Upload build logs
         if: always()

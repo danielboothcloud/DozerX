@@ -23,10 +23,40 @@ private protocol MenuBarAssertion: AnyObject {
 /// listed system items and the status items of the listed apps.
 ///
 /// The framework is private. Dozer loads it by name at run time and checks each
-/// class and selector first. If a check fails, `isAvailable` is false and Dozer
+/// class and selector first. If a check fails, `load()` returns nil and Dozer
 /// does not use it.
+///
+/// Dozer loads the framework at the first hide, on a background thread. At launch,
+/// the load can block, and the Dozer dots then do not appear.
 final class MenuBarRestriction {
-    static let shared = MenuBarRestriction()
+    /// The loaded restriction, or nil before the first successful load.
+    private(set) static var loaded: MenuBarRestriction?
+    private static var loadTask: Task<MenuBarRestriction?, Never>?
+
+    /// Loads the private framework one time, on a background thread.
+    static func load() async -> MenuBarRestriction? {
+        if let loaded {
+            return loaded
+        }
+        if loadTask == nil {
+            loadTask = Task {
+                Log.icons.info("macOS 27: load MenuBarClientCore")
+                let classes = await Task.detached { loadClasses() }.value
+                Log.icons.info("macOS 27: MenuBarClientCore loaded=\(classes != nil, privacy: .public)")
+                return classes.map(MenuBarRestriction.init)
+            }
+        }
+        let restriction = await loadTask?.value
+        loaded = restriction
+        return restriction
+    }
+
+    /// The classes from the private framework.
+    /// Only the main actor sends messages to them.
+    nonisolated private struct Classes: @unchecked Sendable {
+        let assertion: NSObject.Type
+        let configuration: NSObject.Type
+    }
 
     /// MenuBarAgent draws the system items. Control Center owns some status items.
     private static let systemBundleIDs = [
@@ -41,8 +71,6 @@ final class MenuBarRestriction {
         "com.apple.TextInputMenuAgent"
     ]
 
-    private static let frameworkPath =
-        "/System/Library/PrivateFrameworks/MenuBarClientCore.framework/MenuBarClientCore"
     private static let configurationSelector =
         NSSelectorFromString("initWithAllowedSystemItems:allowedBundleIdentifiers:")
 
@@ -50,23 +78,25 @@ final class MenuBarRestriction {
     private let configurationClass: NSObject.Type?
     private var active: MenuBarAssertion?
 
-    var isAvailable: Bool { assertionClass != nil && configurationClass != nil }
+    private init(_ classes: Classes) {
+        assertionClass = classes.assertion
+        configurationClass = classes.configuration
+    }
 
-    private init() {
-        // Check each selector first. A message to a missing selector stops the app.
-        guard dlopen(Self.frameworkPath, RTLD_NOW) != nil,
+    /// Loads the framework and checks each class and selector.
+    /// A message to a missing selector stops the app, so check them first.
+    nonisolated private static func loadClasses() -> Classes? {
+        let configurationSelector = NSSelectorFromString("initWithAllowedSystemItems:allowedBundleIdentifiers:")
+        guard dlopen("/System/Library/PrivateFrameworks/MenuBarClientCore.framework/MenuBarClientCore", RTLD_NOW) != nil,
             let assertion = NSClassFromString("MBAssessmentModeAssertion") as? NSObject.Type,
             let configuration = NSClassFromString("MBAssessmentModeConfiguration") as? NSObject.Type,
-            assertion.instancesRespond(to: #selector(MenuBarAssertion.activate(with:completionHandler:))),
-            assertion.instancesRespond(to: #selector(MenuBarAssertion.invalidate)),
-            configuration.instancesRespond(to: Self.configurationSelector)
+            assertion.instancesRespond(to: NSSelectorFromString("activateWithConfiguration:completionHandler:")),
+            assertion.instancesRespond(to: NSSelectorFromString("invalidate")),
+            configuration.instancesRespond(to: configurationSelector)
         else {
-            assertionClass = nil
-            configurationClass = nil
-            return
+            return nil
         }
-        assertionClass = assertion
-        configurationClass = configuration
+        return Classes(assertion: assertion, configuration: configuration)
     }
 
     /// Shows the system items and the items of `visibleBundleIDs`. Hides all other status items.

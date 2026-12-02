@@ -13,14 +13,11 @@ import Cocoa
 /// The allow-list works per app. If an app has items on both sides of a dot, all its items stay visible.
 @MainActor
 final class MenuBar27Hider {
-    /// Returns a hider on macOS 27 and later, if the private framework is available.
+    /// Returns a hider on macOS 27 and later.
+    /// It does not load the private framework. `hideItems` loads it at the first hide.
     static func makeIfSupported() -> MenuBar27Hider? {
         let macOS27 = OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)
         guard ProcessInfo.processInfo.isOperatingSystemAtLeast(macOS27) else {
-            return nil
-        }
-        guard MenuBarRestriction.shared.isAvailable else {
-            Log.icons.error("macOS 27: MenuBarClientCore is not available, icons cannot hide")
             return nil
         }
         return MenuBar27Hider()
@@ -64,6 +61,10 @@ final class MenuBar27Hider {
         let cachedScan = lastFullScan
 
         Task { [weak self] in
+            guard let restriction = await MenuBarRestriction.load() else {
+                Log.icons.error("macOS 27: MenuBarClientCore is not available, icons cannot hide")
+                return
+            }
             let items = useCache ? cachedScan : await Task.detached { MenuBarItemScanner.scan() }.value
             guard let self, request == self.requestNumber else {
                 return
@@ -71,7 +72,7 @@ final class MenuBar27Hider {
             if !useCache {
                 self.lastFullScan = items
             }
-            self.restrict(items: items, leftOf: boundary, dots: dots)
+            self.restrict(items: items, leftOf: boundary, dots: dots, restriction: restriction)
         }
     }
 
@@ -79,12 +80,17 @@ final class MenuBar27Hider {
     func showAllItems() {
         wantsRestriction = false
         requestNumber += 1
-        MenuBarRestriction.shared.release()
+        MenuBarRestriction.loaded?.release()
         isRestricted = false
         Log.icons.info("macOS 27: show all items")
     }
 
-    private func restrict(items: [MenuBarItem], leftOf boundary: HelperstatusIcon, dots: [HelperstatusIcon]) {
+    private func restrict(
+        items: [MenuBarItem],
+        leftOf boundary: HelperstatusIcon,
+        dots: [HelperstatusIcon],
+        restriction: MenuBarRestriction
+    ) {
         guard let boundaryX = Self.position(of: boundary, dots: dots, items: items) else {
             Log.icons.error("macOS 27: the position of the dot is not known, \(items.count) items")
             return
@@ -99,7 +105,7 @@ final class MenuBar27Hider {
             allowed=\(allowed.sorted().joined(separator: ","), privacy: .public)
             """)
 
-        MenuBarRestriction.shared.restrict(visibleBundleIDs: Array(allowed)) { [weak self] succeeded in
+        restriction.restrict(visibleBundleIDs: Array(allowed)) { [weak self] succeeded in
             guard let self, succeeded else {
                 return
             }
@@ -107,7 +113,7 @@ final class MenuBar27Hider {
                 self.isRestricted = true
             } else {
                 // The user clicked "show" before macOS finished. Show all items again.
-                MenuBarRestriction.shared.release()
+                restriction.release()
             }
         }
     }

@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_: Notification) {
+        Log.icons.info("launch")
         // Do these steps before the first read of the settings.
         SettingsMigration.migrateButtonPadding()
         SettingsMigration.syncShortcutState()

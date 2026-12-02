@@ -9,6 +9,8 @@ import Defaults
 public final class DozerIcons {
     static let shared = DozerIcons()
     private var dozerIcons: [HelperstatusIcon] = []
+    /// Hides the icons to the left of the left dot. See `WallStatusItem`.
+    private let wall = WallStatusItem()
     private var timerToCheckUserInteraction: Timer?
     private var timerToHideDozerIcons: Timer?
     private var previousApp: NSRunningApplication?
@@ -145,7 +147,8 @@ public final class DozerIcons {
     // MARK: Public methods
     public func hide() {
         perform(action: .hide, statusIcon: .remove)
-        perform(action: .hide, statusIcon: .normalLeft)
+        // Put the wall next to the left dot before the dot can collapse ("no icon" mode).
+        wall.hideIcons(leftOf: get(dozerIcon: .normalLeft))
         if Defaults[.noIconMode] && Defaults[.isShortcutSet] {
             perform(action: .hide, statusIcon: .normalRight)
         }
@@ -172,15 +175,16 @@ public final class DozerIcons {
         if Defaults[.noIconMode] {
             perform(action: .show, statusIcon: .normalRight)
         }
+        wall.showIcons()
         didShowStatusBarIcons()
         showIconAndMenu()
     }
 
     public func toggle() {
-        if get(dozerIcon: .normalLeft).isShown {
-            hide()
-        } else {
+        if wall.isHidingIcons {
             show()
+        } else {
+            hide()
         }
     }
 
@@ -217,16 +221,18 @@ public final class DozerIcons {
         perform(action: .show, statusIcon: .remove)
         perform(action: .show, statusIcon: .normalLeft)
         perform(action: .show, statusIcon: .normalRight)
+        wall.showIcons()
         didShowStatusBarIcons()
     }
 
     public func handleOptionClick() {
         showIconAndMenu()
-        if get(dozerIcon: .normalLeft).isShown {
+        if !wall.isHidingIcons {
             perform(action: .toggle, statusIcon: .remove)
         } else {
             perform(action: .show, statusIcon: .normalLeft)
             perform(action: .show, statusIcon: .remove)
+            wall.showIcons()
         }
         stopUserInteractionTimer()
         startUserInteractionTimer()

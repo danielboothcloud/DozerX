@@ -5,18 +5,26 @@
 import Cocoa
 import Defaults
 
-private enum StatusIconLength {
+enum StatusIconLength {
     static var show: CGFloat {
         Defaults[.buttonPadding]
     }
-    static let hide: CGFloat = 10_000
+    /// Pushes every status item to the left of this item off the screen.
+    static let expanded: CGFloat = 10_000
 }
 
+/// A Dozer dot in the menu bar.
+///
+/// On macOS 26 a normal dot never stretches. macOS 26 does not draw a stretched item
+/// that has an image, and the dot then disappears without pushing other icons.
+/// `WallStatusItem` does the stretching for the normal dots.
 @MainActor
 class HelperstatusIcon {
     var type: StatusIconType
 
     let statusIcon: NSStatusItem = NSStatusBar.system.statusItem(withLength: StatusIconLength.show)
+
+    private(set) var isShown = true
 
     init() {
         type = .normal
@@ -34,16 +42,14 @@ class HelperstatusIcon {
         statusIconButton.sendAction(on: [.leftMouseDown, .rightMouseDown])
     }
 
-    deinit {
-        print("status item has been deallocated")
-    }
-
     func show() {
-        statusIcon.length = StatusIconLength.show
+        isShown = true
+        applyState()
     }
 
     func hide() {
-        statusIcon.length = StatusIconLength.hide
+        isShown = false
+        applyState()
     }
 
     func toggle() {
@@ -51,6 +57,18 @@ class HelperstatusIcon {
             hide()
         } else {
             show()
+        }
+    }
+
+    /// Sets the image and the length for the current state.
+    /// A hidden normal dot ("no icon" mode) has no image and no length.
+    func applyState() {
+        if isShown {
+            setIcon()
+            statusIcon.length = StatusIconLength.show
+        } else {
+            statusIcon.button?.image = nil
+            statusIcon.length = 0
         }
     }
 
@@ -63,34 +81,13 @@ class HelperstatusIcon {
         statusIconButton.image = image
     }
 
+    /// Applies a new icon size or button padding.
     func setSize() {
-        if statusIcon.length != StatusIconLength.hide {
-            statusIcon.length = StatusIconLength.show
-        }
-        guard let statusIconButton = statusIcon.button else {
-            fatalError("helper status item button failed")
-        }
-        let image = statusIconButton.image
-        var size = DozerIcons.shared.iconFontSize
-        if self.type == .remove {
-            size /= 2
-        }
-        image?.size = NSSize(width: size, height: size)
-        statusIconButton.image = image
+        applyState()
     }
-
-    func showRemoveIcons() {}
 
     @objc
     func statusIconClicked(_ sender: AnyObject?) {}
-
-    var isShown: Bool {
-        statusIcon.length == StatusIconLength.show
-    }
-
-    var isHidden: Bool {
-        statusIcon.length == StatusIconLength.hide
-    }
 
     var xPositionOnScreen: CGFloat {
         guard let dozerIconFrame = statusIcon.button?.window?.frame else {

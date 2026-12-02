@@ -15,6 +15,7 @@ Changed:
 Upgrade notes:
 * Set the "Show/hide menu bar icons" keyboard shortcut again. The old shortcut is not copied.
 * If you use "Launch at login", turn it on again in the settings.
+* Hiding works on macOS 26. An invisible item next to the left dot pushes the icons off the screen, because macOS 26 does not move icons for a stretched dot. The left dot now stays visible while the icons are hidden.
 * The auto-hide check also finds menus from taller menu bars, for example on a Mac with a notch.
 
 ## Version 4.2.0

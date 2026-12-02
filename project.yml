@@ -48,7 +48,11 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Dozer/Other/Dozer.entitlements
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
-        ENABLE_HARDENED_RUNTIME: YES
+        # The default build is signed ad-hoc ("-"). With the hardened
+        # runtime, macOS then refuses to load Sparkle.framework
+        # ("different Team IDs") and the app stops at launch.
+        # Set YES only for a Developer ID build that you notarize.
+        ENABLE_HARDENED_RUNTIME: NO
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         SWIFT_VERSION: "6.0"
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor

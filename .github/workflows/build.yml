@@ -113,7 +113,26 @@ jobs:
           hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
           ls -la "$MOUNT"
           codesign --verify --deep --strict "$MOUNT/DozerX.app"
+          INSTALL_DIR=$(mktemp -d)
+          ditto "$MOUNT/DozerX.app" "$INSTALL_DIR/DozerX.app"
           hdiutil detach "$MOUNT"
+          echo "INSTALLED_APP=$INSTALL_DIR/DozerX.app" >> "$GITHUB_ENV"
+
+      # Start the app from the disk image copy. It must load all
+      # frameworks and keep running.
+      - name: Launch test
+        run: |
+          "$INSTALLED_APP/Contents/MacOS/DozerX" > build/launch.log 2>&1 &
+          PID=$!
+          sleep 15
+          if kill -0 "$PID" 2>/dev/null; then
+            echo "DozerX is running after 15 seconds."
+            kill "$PID"
+          else
+            echo "::error::DozerX stopped at launch."
+            cat build/launch.log
+            exit 1
+          fi
 
       - name: Upload disk image
         uses: actions/upload-artifact@v7

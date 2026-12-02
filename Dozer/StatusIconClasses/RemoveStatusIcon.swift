@@ -7,8 +7,10 @@ import Defaults
 
 /// The optional "remove" dot. It stretches itself to hide the icons to its left.
 class RemoveStatusIcon: HelperstatusIcon {
-    override init() {
-        super.init()
+    static let autosaveName = "DozerX-Remove"
+
+    init() {
+        super.init(autosaveName: Self.autosaveName)
         type = .remove
         // macOS 26 does not resize an item while the user presses it.
         // This dot resizes itself, so it acts on mouse-up.

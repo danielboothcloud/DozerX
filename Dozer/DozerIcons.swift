@@ -10,22 +10,35 @@ public final class DozerIcons {
     static let shared = DozerIcons()
     private var dozerIcons: [HelperstatusIcon] = []
     /// Hides the icons to the left of the left dot. See `WallStatusItem`.
-    private let wall = WallStatusItem()
+    private let wall: WallStatusItem
     private var timerToCheckUserInteraction: Timer?
     private var timerToHideDozerIcons: Timer?
     private var previousApp: NSRunningApplication?
     private var shortcutObservation: Task<Void, Never>?
 
+    private static let normalDotNames = ["DozerX-Dot-1", "DozerX-Dot-2"]
+
+    /// Gives a normal dot a fixed name that no other dot uses now.
+    private static func freeNormalDotName(in icons: [HelperstatusIcon]) -> String {
+        let usedNames = Set(icons.map(\.autosaveName))
+        return normalDotNames.first { !usedNames.contains($0) } ?? normalDotNames[0]
+    }
+
     private init() {
-        dozerIcons.append(NormalStatusIcon())
+        var icons: [HelperstatusIcon] = []
+        icons.append(NormalStatusIcon(autosaveName: Self.freeNormalDotName(in: icons)))
 
-        if !hideBothDozerIcons || !Defaults[.isShortcutSet] {
-            dozerIcons.append(NormalStatusIcon())
+        if !Defaults[.noIconMode] || !Defaults[.isShortcutSet] {
+            icons.append(NormalStatusIcon(autosaveName: Self.freeNormalDotName(in: icons)))
         }
 
-        if enableRemoveDozerIcon {
-            dozerIcons.append(RemoveStatusIcon())
+        if Defaults[.removeDozerIconEnabled] {
+            icons.append(RemoveStatusIcon())
         }
+
+        // Create the wall after the dots. Then macOS places the dots first.
+        wall = WallStatusItem()
+        dozerIcons = icons
 
         if hideStatusBarIconsAfterDelay {
             startTimer()
@@ -98,7 +111,7 @@ public final class DozerIcons {
         } else if !hideBothDozerIcons && Defaults[.isShortcutSet] || !Defaults[.isShortcutSet] {
             if normalStatusIconsCount == 1 {
                 show()
-                dozerIcons.append(NormalStatusIcon())
+                dozerIcons.append(NormalStatusIcon(autosaveName: Self.freeNormalDotName(in: dozerIcons)))
             }
         }
         show()

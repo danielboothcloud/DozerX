@@ -5,7 +5,14 @@
 import Cocoa
 import Defaults
 import KeyboardShortcuts
+import os
 import Settings
+
+/// Read the log with:
+/// `log stream --predicate 'subsystem == "com.mortennn.Dozer"' --info`
+enum Log {
+    static let icons = Logger(subsystem: "com.mortennn.Dozer", category: "icons")
+}
 
 // The key names must not change. They keep the settings of existing users.
 extension Defaults.Keys {

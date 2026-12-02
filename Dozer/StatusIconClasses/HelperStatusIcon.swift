@@ -26,8 +26,12 @@ class HelperstatusIcon {
 
     private(set) var isShown = true
 
-    init() {
+    /// - Parameter autosaveName: A fixed name. macOS saves the position of the item
+    ///   under this name. Without a fixed name, macOS uses a name from the creation order,
+    ///   and the saved positions change when the order changes.
+    init(autosaveName: String) {
         type = .normal
+        statusIcon.autosaveName = autosaveName
         statusIcon.length = StatusIconLength.show
 
         guard let statusIconButton = statusIcon.button else {
@@ -88,6 +92,10 @@ class HelperstatusIcon {
 
     @objc
     func statusIconClicked(_ sender: AnyObject?) {}
+
+    var autosaveName: String {
+        statusIcon.autosaveName ?? ""
+    }
 
     var xPositionOnScreen: CGFloat {
         guard let dozerIconFrame = statusIcon.button?.window?.frame else {

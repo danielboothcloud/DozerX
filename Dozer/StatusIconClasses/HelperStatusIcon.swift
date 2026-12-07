@@ -2,72 +2,26 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+// The hiding logic follows lylehust/Dozer 5.1.2 (MPL-2.0).
+
 import Cocoa
 import Defaults
 
-enum StatusIconLength {
+private enum StatusIconLength {
     static var show: CGFloat {
         Defaults[.buttonPadding]
     }
-    /// Pushes every status item to the left of this item off the screen.
-    static let expanded: CGFloat = 10_000
+    static let hide: CGFloat = 10_000
 }
 
-/// The positions that macOS saves for status items.
-///
-/// On macOS 26 the app cannot read the real screen position of its own status items:
-/// their window frames start at x = 0. So Dozer uses the saved positions.
-/// macOS saves a position under `NSStatusItem Preferred Position <autosave name>`.
-/// The value is the distance from the right end of the menu bar,
-/// so a larger value is further to the left. macOS updates the value when
-/// the user moves the item with Command-drag.
-@MainActor
-enum StatusItemPosition {
-    static func key(_ name: String) -> String {
-        "NSStatusItem Preferred Position \(name)"
-    }
-
-    static func saved(_ name: String) -> Double? {
-        guard !name.isEmpty else {
-            return nil
-        }
-        return (UserDefaults.standard.object(forKey: key(name)) as? NSNumber)?.doubleValue
-    }
-
-    static func set(_ position: Double, for name: String) {
-        UserDefaults.standard.set(position, forKey: key(name))
-    }
-
-    /// Writes a start position if macOS has no saved position for the item.
-    /// Call this before you create the item.
-    /// Without a start position, macOS puts a new item at the far left.
-    /// On a full menu bar, it is then off the screen or behind the notch.
-    static func setStartPosition(_ position: Double, for name: String) {
-        if saved(name) == nil {
-            set(position, for: name)
-        }
-    }
-}
-
-/// A Dozer dot in the menu bar.
-///
-/// On macOS 26 a normal dot never stretches. macOS 26 does not draw a stretched item
-/// that has an image, and the dot then disappears without pushing other icons.
-/// `WallStatusItem` does the stretching for the normal dots.
 @MainActor
 class HelperstatusIcon {
     var type: StatusIconType
 
     let statusIcon: NSStatusItem = NSStatusBar.system.statusItem(withLength: StatusIconLength.show)
 
-    private(set) var isShown = true
-
-    /// - Parameter autosaveName: A fixed name. macOS saves the position of the item
-    ///   under this name. Without a fixed name, macOS uses a name from the creation order,
-    ///   and the saved positions change when the order changes.
-    init(autosaveName: String) {
+    init() {
         type = .normal
-        statusIcon.autosaveName = autosaveName
         statusIcon.length = StatusIconLength.show
 
         guard let statusIconButton = statusIcon.button else {
@@ -83,13 +37,21 @@ class HelperstatusIcon {
     }
 
     func show() {
-        isShown = true
-        applyState()
+        statusIcon.length = StatusIconLength.show
     }
 
     func hide() {
-        isShown = false
-        applyState()
+        statusIcon.length = StatusIconLength.hide
+    }
+
+    /// Shows or hides the item. The length does not change.
+    ///
+    /// On macOS 27, a very wide item does not move off the screen.
+    /// So `isVisible` removes the item there.
+    /// Use this only on macOS 27. On older macOS, `isVisible = false` takes the item out of
+    /// the menu bar layout, and the wide item then cannot push the other icons.
+    func setVisible(_ visible: Bool) {
+        statusIcon.isVisible = visible
     }
 
     func toggle() {
@@ -97,18 +59,6 @@ class HelperstatusIcon {
             hide()
         } else {
             show()
-        }
-    }
-
-    /// Sets the image and the length for the current state.
-    /// A hidden normal dot ("no icon" mode) has no image and no length.
-    func applyState() {
-        if isShown {
-            setIcon()
-            statusIcon.length = StatusIconLength.show
-        } else {
-            statusIcon.button?.image = nil
-            statusIcon.length = 0
         }
     }
 
@@ -121,25 +71,41 @@ class HelperstatusIcon {
         statusIconButton.image = image
     }
 
-    /// Applies a new icon size or button padding.
     func setSize() {
-        applyState()
+        if statusIcon.length != StatusIconLength.hide {
+            statusIcon.length = StatusIconLength.show
+        }
+        guard let statusIconButton = statusIcon.button else {
+            fatalError("helper status item button failed")
+        }
+        let image = statusIconButton.image
+        var size = DozerIcons.shared.iconFontSize
+        if self.type == .remove {
+            size /= 2
+        }
+        image?.size = NSSize(width: size, height: size)
+        statusIconButton.image = image
     }
 
     @objc
     func statusIconClicked(_ sender: AnyObject?) {}
 
-    /// Takes the dot out of the menu bar.
-    func remove() {
-        NSStatusBar.system.removeStatusItem(statusIcon)
+    var isShown: Bool {
+        statusIcon.length == StatusIconLength.show
     }
 
-    var autosaveName: String {
-        statusIcon.autosaveName ?? ""
+    var isHidden: Bool {
+        statusIcon.length == StatusIconLength.hide
     }
 
-    /// The saved position of the dot. A larger value is further to the left.
-    var savedPosition: Double? {
-        StatusItemPosition.saved(autosaveName)
+    /// The horizontal position of the item, or `nil` when the item has no window.
+    ///
+    /// Do not return 0 for a missing window. 0 is the left edge of the main display,
+    /// so the left and right dots can then be mixed up.
+    var xPositionOnScreen: CGFloat? {
+        guard let dozerIconFrame = statusIcon.button?.window?.frame else {
+            return nil
+        }
+        return dozerIconFrame.origin.x
     }
 }

@@ -6,8 +6,8 @@ import Cocoa
 import Defaults
 
 class NormalStatusIcon: HelperstatusIcon {
-    override init(autosaveName: String) {
-        super.init(autosaveName: autosaveName)
+    override init() {
+        super.init()
         type = .normal
     }
 

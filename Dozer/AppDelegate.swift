@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SettingsMigration.migrateButtonPadding()
         SettingsMigration.syncShortcutState()
 
-        KeyboardShortcuts.onKeyDown(for: .toggleMenuItems) {
+        KeyboardShortcuts.onKeyUp(for: .toggleMenuItems) {
             DozerIcons.shared.toggle()
         }
 
@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // Show all Dozer icons when opening Dozer from Finder etc.
-    func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         DozerIcons.shared.showAll()
         return true
     }

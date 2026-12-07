@@ -2,6 +2,12 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+// The hiding logic follows lylehust/Dozer 5.1.2 (MPL-2.0):
+// - macOS 26 and earlier: the left dot becomes 10,000 pt wide and pushes the icons
+//   to its left off the screen.
+// - macOS 27 and later: the MenuBarAgent allow-list hides the icons to the left of the
+//   left dot. This needs the Accessibility permission and the app in /Applications.
+
 import Cocoa
 import Defaults
 
@@ -9,59 +15,36 @@ import Defaults
 public final class DozerIcons {
     static let shared = DozerIcons()
     private var dozerIcons: [HelperstatusIcon] = []
-    /// Hides the icons to the left of the left dot on macOS 26. See `WallStatusItem`.
-    private let wall: WallStatusItem
-    /// Hides the icons on macOS 27 and later. It is nil on macOS 26.
-    private let menuBar27: MenuBar27Hider?
-    /// True while the icons to the left of the left dot are hidden.
-    private var isMainGroupHidden = false
     private var timerToCheckUserInteraction: Timer?
     private var timerToHideDozerIcons: Timer?
     private var previousApp: NSRunningApplication?
     private var shortcutObservation: Task<Void, Never>?
 
-    private static let normalDotNames = ["DozerX-Dot-1", "DozerX-Dot-2"]
+    /// True while a macOS 27 menu bar restriction hides items.
+    private var isRestricted = false
+    private var hasWarnedAboutAccessibility = false
+    private var hasWarnedAboutLocation = false
 
-    /// Gives a normal dot a fixed name that no other dot uses now.
-    private static func freeNormalDotName(in icons: [HelperstatusIcon]) -> String {
-        let usedNames = Set(icons.map(\.autosaveName))
-        return normalDotNames.first { !usedNames.contains($0) } ?? normalDotNames[0]
+    private static var isMacOS27OrLater: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)
+        )
     }
 
     private init() {
-        let hider27 = MenuBar27Hider.makeIfSupported()
-        menuBar27 = hider27
-        RemoveStatusIcon.stretchesToHide = hider27 == nil
-        let method = hider27 == nil ? "wall" : "allow-list"
         Log.icons.info("""
-            macOS \(ProcessInfo.processInfo.operatingSystemVersionString, privacy: .public), \
-            method=\(method, privacy: .public), \
+            start: macOS \(ProcessInfo.processInfo.operatingSystemVersionString, privacy: .public), \
             app=\(Bundle.main.bundlePath, privacy: .public)
             """)
 
-        // Start positions: both dots at the right end of the menu bar, Dot-1 to the right
-        // of Dot-2. The remove dot is to the left of them. The user can move them with
-        // Command-drag, and macOS then saves the new positions.
-        StatusItemPosition.setStartPosition(0, for: Self.normalDotNames[0])
-        StatusItemPosition.setStartPosition(10, for: Self.normalDotNames[1])
-        StatusItemPosition.setStartPosition(20, for: RemoveStatusIcon.autosaveName)
+        dozerIcons.append(NormalStatusIcon())
 
-        var icons: [HelperstatusIcon] = []
-        icons.append(NormalStatusIcon(autosaveName: Self.freeNormalDotName(in: icons)))
-
-        if !Defaults[.noIconMode] || !Defaults[.isShortcutSet] {
-            icons.append(NormalStatusIcon(autosaveName: Self.freeNormalDotName(in: icons)))
+        if !hideBothDozerIcons || !Defaults[.isShortcutSet] {
+            dozerIcons.append(NormalStatusIcon())
         }
 
-        if Defaults[.removeDozerIconEnabled] {
-            icons.append(RemoveStatusIcon())
-        }
-
-        // Create the wall after the dots. Then macOS places the dots first.
-        wall = WallStatusItem()
-        dozerIcons = icons
-        for icon in icons {
-            Log.icons.info("dot \(icon.autosaveName, privacy: .public) saved=\(icon.savedPosition ?? -1, privacy: .public)")
+        if enableRemoveDozerIcon {
+            dozerIcons.append(RemoveStatusIcon())
         }
 
         if hideStatusBarIconsAfterDelay {
@@ -78,11 +61,14 @@ public final class DozerIcons {
     }
 
     private func startUserInteractionTimer() {
+        // Stop the old timer first. The run loop keeps a scheduled timer, so a timer
+        // that is only replaced continues to run.
+        stopUserInteractionTimer()
+
         guard Defaults[.hideAfterDelayEnabled] else {
-            stopUserInteractionTimer()
             return
         }
-        timerToCheckUserInteraction?.invalidate()
+
         timerToCheckUserInteraction = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else {
@@ -129,14 +115,15 @@ public final class DozerIcons {
         let normalStatusIconsCount = dozerIcons.filter { $0.type == .normal }.count
         if hideBothDozerIcons && Defaults[.isShortcutSet] {
             if normalStatusIconsCount == 2 {
-                let rightDozerIcon = get(dozerIcon: .normalRight)
-                rightDozerIcon.remove()
-                dozerIcons.removeAll { $0 === rightDozerIcon }
+                // Remove by identity, not by screen position.
+                if let rightDozerIcon = get(dozerIcon: .normalRight) {
+                    dozerIcons.removeAll { $0 === rightDozerIcon }
+                }
             }
         } else if !hideBothDozerIcons && Defaults[.isShortcutSet] || !Defaults[.isShortcutSet] {
             if normalStatusIconsCount == 1 {
                 show()
-                dozerIcons.append(NormalStatusIcon(autosaveName: Self.freeNormalDotName(in: dozerIcons)))
+                dozerIcons.append(NormalStatusIcon())
             }
         }
         show()
@@ -148,9 +135,6 @@ public final class DozerIcons {
             if enableRemoveDozerIcon {
                 dozerIcons.append(RemoveStatusIcon())
             } else {
-                for icon in dozerIcons where icon.type == .remove {
-                    icon.remove()
-                }
                 dozerIcons.removeAll { $0.type == .remove }
             }
             showAll()
@@ -187,14 +171,15 @@ public final class DozerIcons {
 
     // MARK: Public methods
     public func hide() {
-        perform(action: .hide, statusIcon: .remove)
-        isMainGroupHidden = true
-        // Hide the icons before the dot can collapse ("no icon" mode).
-        if menuBar27 != nil {
-            updateMenuBar27()
-        } else {
-            wall.hideIcons(leftOf: get(dozerIcon: .normalLeft))
+        // macOS 27 only: the allow-list hides the items there.
+        // Older macOS versions use the length method.
+        if Self.isMacOS27OrLater, hideUsingMenuBarRestriction() {
+            didHideStatusBarIcons()
+            hideIconAndMenu()
+            return
         }
+        perform(action: .hide, statusIcon: .remove)
+        perform(action: .hide, statusIcon: .normalLeft)
         if Defaults[.noIconMode] && Defaults[.isShortcutSet] {
             perform(action: .hide, statusIcon: .normalRight)
         }
@@ -216,58 +201,39 @@ public final class DozerIcons {
 
     public func show() {
         resetTimer()
+        releaseMenuBarRestriction()
         perform(action: .hide, statusIcon: .remove)
         perform(action: .show, statusIcon: .normalLeft)
         if Defaults[.noIconMode] {
             perform(action: .show, statusIcon: .normalRight)
         }
-        isMainGroupHidden = false
-        showMainGroup()
         didShowStatusBarIcons()
         showIconAndMenu()
     }
 
     public func toggle() {
-        if isMainGroupHidden {
-            show()
-        } else {
+        // On macOS 27 the dots stay in the menu bar while the items are hidden.
+        // So the state of the left dot does not show the state. Use `isRestricted`.
+        if Self.isMacOS27OrLater, MenuBarRestriction.shared.isAvailable {
+            if isRestricted {
+                show()
+            } else {
+                hide()
+            }
+            return
+        }
+        if get(dozerIcon: .normalLeft)?.isShown == true {
             hide()
+        } else {
+            show()
         }
     }
 
     public func toggleRemove() {
-        if get(dozerIcon: .remove).isShown {
+        if get(dozerIcon: .remove)?.isShown == true {
             perform(action: .hide, statusIcon: .remove)
         } else {
             perform(action: .show, statusIcon: .remove)
-        }
-        updateMenuBar27()
-    }
-
-    /// Shows the icons between the left dot and the remove dot.
-    private func showMainGroup() {
-        if menuBar27 != nil {
-            updateMenuBar27()
-        } else {
-            wall.showIcons()
-        }
-    }
-
-    /// macOS 27: applies the allow-list for the current state.
-    /// - Main group hidden: hide the icons to the left of the left dot.
-    /// - Remove dot "hidden": hide the icons to the left of the remove dot.
-    /// - Else: show all icons.
-    private func updateMenuBar27() {
-        guard let menuBar27 else {
-            return
-        }
-        let removeDot = dozerIcons.first { $0.type == .remove }
-        if isMainGroupHidden {
-            menuBar27.hideItems(leftOf: get(dozerIcon: .normalLeft), dots: dozerIcons)
-        } else if Defaults[.removeDozerIconEnabled], let removeDot, !removeDot.isShown {
-            menuBar27.hideItems(leftOf: removeDot, dots: dozerIcons)
-        } else {
-            menuBar27.showAllItems()
         }
     }
 
@@ -293,24 +259,20 @@ public final class DozerIcons {
 
     /// Force show all Dozer icons
     public func showAll() {
+        releaseMenuBarRestriction()
         perform(action: .show, statusIcon: .remove)
         perform(action: .show, statusIcon: .normalLeft)
         perform(action: .show, statusIcon: .normalRight)
-        isMainGroupHidden = false
-        showMainGroup()
         didShowStatusBarIcons()
     }
 
     public func handleOptionClick() {
         showIconAndMenu()
-        if !isMainGroupHidden {
+        if get(dozerIcon: .normalLeft)?.isShown == true {
             perform(action: .toggle, statusIcon: .remove)
-            updateMenuBar27()
         } else {
             perform(action: .show, statusIcon: .normalLeft)
             perform(action: .show, statusIcon: .remove)
-            isMainGroupHidden = false
-            showMainGroup()
         }
         stopUserInteractionTimer()
         startUserInteractionTimer()
@@ -343,11 +305,12 @@ public final class DozerIcons {
 
     // MARK: timerToHideDozerIcons methods
     private func startTimer() {
+        stopTimer()
+
         guard Defaults[.hideAfterDelayEnabled] else {
-            stopTimer()
             return
         }
-        timerToHideDozerIcons?.invalidate()
+
         timerToHideDozerIcons = Timer.scheduledTimer(withTimeInterval: Defaults[.hideAfterDelay], repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.willHideStatusBarIcons()
@@ -365,6 +328,157 @@ public final class DozerIcons {
         startTimer()
     }
 
+    // MARK: macOS 27 menu bar restriction
+
+    /// Hides all items to the left of the left dot with the macOS 27 allow-list.
+    ///
+    /// Returns false if this Mac cannot do it. The caller then uses the length method.
+    private func hideUsingMenuBarRestriction() -> Bool {
+        let restriction = MenuBarRestriction.shared
+        guard restriction.isAvailable else {
+            return false
+        }
+
+        // MenuBarAgent uses the allow-list only for apps in /Applications.
+        // For an app in another folder, it shows all items.
+        let inApplications = Bundle.main.bundlePath.hasPrefix("/Applications/")
+        let trusted = MenuBarItemScanner.isTrusted
+        let leftX = get(dozerIcon: .normalLeft)?.xPositionOnScreen
+        Log.icons.info("""
+            macOS 27 hide: inApplications=\(inApplications, privacy: .public) \
+            trusted=\(trusted, privacy: .public) leftDotX=\(leftX.map { Int($0) } ?? -1, privacy: .public)
+            """)
+
+        guard inApplications else {
+            warnMustRunFromApplications()
+            return false
+        }
+
+        guard trusted else {
+            MenuBarItemScanner.requestTrust()
+            warnAccessibilityRequired()
+            return false
+        }
+
+        guard let leftSeparatorX = leftX else {
+            return false
+        }
+
+        let items = MenuBarItemScanner.scan()
+        guard !items.isEmpty else {
+            Log.icons.error("macOS 27 hide: the scan found no menu bar items")
+            return false
+        }
+
+        // Everything at or to the right of the left dot stays visible. The allow-list
+        // works per app, so an app with items on both sides keeps all its items.
+        // Apple system items (Wi-Fi, Bluetooth, battery and more) have their own list.
+        // They hide when they are to the left of the dot. The clock and Control Center
+        // always stay visible.
+        let appItems = items.filter { $0.systemItem == nil }
+        var allowed = Set(appItems.filter { $0.x >= leftSeparatorX }.map(\.bundleID))
+        allowed.insert(AppInfo.bundleIdentifier)
+        let hiddenSystemItems = Set(items.filter { $0.x < leftSeparatorX }.compactMap(\.systemItem))
+            .subtracting(MenuBarSystemItem.alwaysVisible)
+        let systemItemPositions = items.compactMap { item in
+            item.systemItem.map { "\($0)@\(Int(item.x))" }
+        }
+        Log.icons.info("""
+            macOS 27 hide: \(items.count) items, \
+            hidden=\(items.filter { $0.x < leftSeparatorX }.count), \
+            allowed=\(allowed.sorted().joined(separator: ","), privacy: .public), \
+            systemItems=\(systemItemPositions.joined(separator: ","), privacy: .public), \
+            hiddenSystemItems=\(hiddenSystemItems.map { "\($0)" }.sorted().joined(separator: ","), privacy: .public)
+            """)
+
+        isRestricted = true
+        restriction.restrict(
+            visibleBundleIDs: Array(allowed),
+            hiddenSystemItems: hiddenSystemItems
+        ) { [weak self] succeeded in
+            guard let self, !succeeded else {
+                return
+            }
+            self.isRestricted = false
+            for icon in self.dozerIcons {
+                icon.setVisible(true)
+            }
+        }
+
+        // One dot is enough while the items are hidden. Keep one dot in the menu bar,
+        // so that the user can click it.
+        // Only macOS 27 uses `isVisible`. On older macOS, it takes the item out of the
+        // menu bar layout, and the length method then cannot push the other icons.
+        get(dozerIcon: .normalLeft)?.setVisible(false)
+        if Defaults[.noIconMode] && Defaults[.isShortcutSet] {
+            get(dozerIcon: .normalRight)?.setVisible(false)
+        }
+        return true
+    }
+
+    private func releaseMenuBarRestriction() {
+        guard isRestricted else {
+            return
+        }
+        MenuBarRestriction.shared.release()
+        isRestricted = false
+        Log.icons.info("macOS 27 show")
+        // Use all dots, not `get(dozerIcon:)`. A hidden status item has no window,
+        // so the position lookup cannot find it.
+        for icon in dozerIcons {
+            icon.setVisible(true)
+        }
+    }
+
+    private func warnAccessibilityRequired() {
+        guard !hasWarnedAboutAccessibility else {
+            return
+        }
+        hasWarnedAboutAccessibility = true
+        presentWarning(
+            title: "DozerX needs Accessibility access",
+            message: """
+                macOS 27 hides menu bar items through Accessibility. \
+                Give DozerX access in System Settings > Privacy & Security > Accessibility. \
+                Then click a DozerX dot again.
+                """,
+            settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        )
+    }
+
+    private func warnMustRunFromApplications() {
+        guard !hasWarnedAboutLocation else {
+            return
+        }
+        hasWarnedAboutLocation = true
+        presentWarning(
+            title: "Move DozerX to Applications",
+            message: """
+                macOS 27 lets only an app in the Applications folder hide menu bar items. \
+                Move DozerX there and open it again.
+                """,
+            settingsURL: nil
+        )
+    }
+
+    private func presentWarning(title: String, message: String, settingsURL: String?) {
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        if let settingsURL, let url = URL(string: settingsURL) {
+            alert.addButton(withTitle: "Open Settings")
+            alert.addButton(withTitle: "Later")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(url)
+            }
+        } else {
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+        }
+    }
+
     // MARK: Private methods
     /// Will fail silently if statusIcon does not exist
     private func perform(action: StatusIconAction, statusIcon: DozerIcon) {
@@ -373,7 +487,9 @@ public final class DozerIcons {
                 return
             }
         }
-        let theStatusIcon: HelperstatusIcon = get(dozerIcon: statusIcon)
+        guard let theStatusIcon = get(dozerIcon: statusIcon) else {
+            return
+        }
         switch action {
         case .show:
             theStatusIcon.show()
@@ -384,29 +500,23 @@ public final class DozerIcons {
         }
     }
 
-    /// Will crash if trying to get ´DozerIcon´ which does not exist in the menu bar
-    private func get(dozerIcon: DozerIcon) -> HelperstatusIcon {
-        // Sort by saved position: a larger value is further to the left.
-        // On macOS 26 the window frames of status items are not real screen positions.
-        let normalIconsRightToLeft = dozerIcons
-            .filter { $0.type == .normal }
-            .sorted { ($0.savedPosition ?? 0) < ($1.savedPosition ?? 0) }
+    /// The normal dots with a known screen position.
+    ///
+    /// `xPositionOnScreen` is nil when a status item has no window. This occurs while a
+    /// dot is hidden or while the display changes.
+    private var positionedNormalIcons: [HelperstatusIcon] {
+        dozerIcons.filter { $0.type == .normal && $0.xPositionOnScreen != nil }
+    }
+
+    /// Returns the requested dot, or nil when it is not in the menu bar now.
+    private func get(dozerIcon: DozerIcon) -> HelperstatusIcon? {
         switch dozerIcon {
         case .remove:
-            guard let removeStatusIcon = dozerIcons.first(where: { $0.type == .remove }) else {
-                fatalError("Failed getting remove status icon")
-            }
-            return removeStatusIcon
+            return dozerIcons.first { $0.type == .remove }
         case .normalLeft:
-            guard let leftStatusIcon = normalIconsRightToLeft.last else {
-                fatalError("Failed getting status icon on the left")
-            }
-            return leftStatusIcon
+            return positionedNormalIcons.min { ($0.xPositionOnScreen ?? 0) < ($1.xPositionOnScreen ?? 0) }
         case .normalRight:
-            guard let rightStatusIcon = normalIconsRightToLeft.first else {
-                fatalError("Failed getting status icon on the right")
-            }
-            return rightStatusIcon
+            return positionedNormalIcons.max { ($0.xPositionOnScreen ?? 0) < ($1.xPositionOnScreen ?? 0) }
         }
     }
 
@@ -437,7 +547,7 @@ public final class DozerIcons {
                 guard statusBarApp.owner == window.owner else { continue }
                 // A menu opens just below its status icon.
                 let menuTop = statusBarApp.y + statusBarApp.height
-                guard (menuTop...menuTop + 8).contains(window.y) else { continue }
+                guard (menuTop...menuTop + 15).contains(window.y) else { continue }
 
                 return true
             }

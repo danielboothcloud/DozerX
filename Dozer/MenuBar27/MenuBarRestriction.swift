@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-// Adapted from Dozer/MenuBar27/MenuBarRestriction.swift in lylehust/Dozer (MPL-2.0).
+// Ported from Dozer/MenuBar27/MenuBarRestriction.swift in lylehust/Dozer 5.1.2 (MPL-2.0).
 
 import Cocoa
 
@@ -15,48 +15,20 @@ private protocol MenuBarAssertion: AnyObject {
 
 /// Hides menu bar items on macOS 27 and later.
 ///
-/// On macOS 27, a very wide status item is taken out of the menu bar layout.
-/// It then pushes no other icons, so the old Dozer method hides nothing.
+/// On macOS 26 and earlier, each status item was a separate window. Dozer hid its
+/// neighbours with a very wide item that pushed them off the screen. macOS 27 draws
+/// the menu bar as one window, so a very wide item no longer moves other items.
 ///
-/// macOS 27 has an "assessment mode" allow-list in the private framework
-/// `MenuBarClientCore`. While an assertion is active, MenuBarAgent shows only the
-/// listed system items and the status items of the listed apps.
+/// macOS 27 has an "assessment mode" allow-list. While an assertion is active,
+/// MenuBarAgent shows only the listed system items and the items of the listed apps.
+/// lylehust/Dozer verified this on macOS 27.2.
 ///
 /// The framework is private. Dozer loads it by name at run time and checks each
-/// class and selector first. If a check fails, `load()` returns nil and Dozer
-/// does not use it.
-///
-/// Dozer loads the framework at the first hide, on a background thread. At launch,
-/// the load can block, and the Dozer dots then do not appear.
+/// class and selector. If a check fails, `isAvailable` is false and Dozer does not
+/// use it, so the app does not crash.
 final class MenuBarRestriction {
-    /// The loaded restriction, or nil before the first successful load.
-    private(set) static var loaded: MenuBarRestriction?
-    private static var loadTask: Task<MenuBarRestriction?, Never>?
-
-    /// Loads the private framework one time, on a background thread.
-    static func load() async -> MenuBarRestriction? {
-        if let loaded {
-            return loaded
-        }
-        if loadTask == nil {
-            loadTask = Task {
-                Log.icons.info("macOS 27: load MenuBarClientCore")
-                let classes = await Task.detached { loadClasses() }.value
-                Log.icons.info("macOS 27: MenuBarClientCore loaded=\(classes != nil, privacy: .public)")
-                return classes.map(MenuBarRestriction.init)
-            }
-        }
-        let restriction = await loadTask?.value
-        loaded = restriction
-        return restriction
-    }
-
-    /// The classes from the private framework.
-    /// Only the main actor sends messages to them.
-    nonisolated private struct Classes: @unchecked Sendable {
-        let assertion: NSObject.Type
-        let configuration: NSObject.Type
-    }
+    /// Created at the first use, which is the first hide on macOS 27.
+    static let shared = MenuBarRestriction()
 
     /// MenuBarAgent draws the system items. Control Center owns some status items.
     private static let systemBundleIDs = [
@@ -71,6 +43,8 @@ final class MenuBarRestriction {
         "com.apple.TextInputMenuAgent"
     ]
 
+    private static let frameworkPath =
+        "/System/Library/PrivateFrameworks/MenuBarClientCore.framework/MenuBarClientCore"
     private static let configurationSelector =
         NSSelectorFromString("initWithAllowedSystemItems:allowedBundleIdentifiers:")
 
@@ -78,36 +52,44 @@ final class MenuBarRestriction {
     private let configurationClass: NSObject.Type?
     private var active: MenuBarAssertion?
 
-    private init(_ classes: Classes) {
-        assertionClass = classes.assertion
-        configurationClass = classes.configuration
-    }
+    var isAvailable: Bool { assertionClass != nil && configurationClass != nil }
 
-    /// Loads the framework and checks each class and selector.
-    /// A message to a missing selector stops the app, so check them first.
-    nonisolated private static func loadClasses() -> Classes? {
-        let configurationSelector = NSSelectorFromString("initWithAllowedSystemItems:allowedBundleIdentifiers:")
-        guard dlopen("/System/Library/PrivateFrameworks/MenuBarClientCore.framework/MenuBarClientCore", RTLD_NOW) != nil,
+    private init() {
+        // Check each selector first. A message to a missing selector stops the app.
+        guard dlopen(Self.frameworkPath, RTLD_NOW) != nil,
             let assertion = NSClassFromString("MBAssessmentModeAssertion") as? NSObject.Type,
             let configuration = NSClassFromString("MBAssessmentModeConfiguration") as? NSObject.Type,
             assertion.instancesRespond(to: NSSelectorFromString("activateWithConfiguration:completionHandler:")),
             assertion.instancesRespond(to: NSSelectorFromString("invalidate")),
-            configuration.instancesRespond(to: configurationSelector)
+            configuration.instancesRespond(to: Self.configurationSelector)
         else {
-            return nil
+            assertionClass = nil
+            configurationClass = nil
+            Log.icons.error("macOS 27: MenuBarClientCore is not available")
+            return
         }
-        return Classes(assertion: assertion, configuration: configuration)
+        assertionClass = assertion
+        configurationClass = configuration
     }
 
-    /// Shows the system items and the items of `visibleBundleIDs`. Hides all other status items.
-    func restrict(visibleBundleIDs: [String], completion: @escaping @MainActor @Sendable (Bool) -> Void) {
+    /// Shows the items of `visibleBundleIDs` and the system items that are not in
+    /// `hiddenSystemItems`. Hides all other status items.
+    func restrict(
+        visibleBundleIDs: [String],
+        hiddenSystemItems: Set<MenuBarSystemItem>,
+        completion: @escaping @MainActor @Sendable (Bool) -> Void
+    ) {
         guard let assertionClass, let configurationClass else {
             completion(false)
             return
         }
-        // The system item identifiers are small numbers, and Apple adds new ones.
-        // So allow a large range, not a fixed list.
-        let systemItems = (0..<64).map { NSNumber(value: $0) } as NSArray
+        // The system item identifiers are small numbers, and Apple can add new ones.
+        // So allow a large range, not a fixed list. Ice found that 0..<64 also hides
+        // Screen Mirroring, so use 0..<256. Remove only the items that must hide.
+        let hiddenRawValues = Set(hiddenSystemItems.subtracting(MenuBarSystemItem.alwaysVisible).map(\.rawValue))
+        let systemItems = (0..<256)
+            .filter { !hiddenRawValues.contains($0) }
+            .map { NSNumber(value: $0) } as NSArray
         let allowList = Set(Self.systemBundleIDs)
             .union(visibleBundleIDs)
             .subtracting(Self.hiddenBundleIDs)
@@ -127,7 +109,7 @@ final class MenuBarRestriction {
                     return
                 }
                 if let message {
-                    Log.icons.error("menu bar restriction failed: \(message, privacy: .public)")
+                    Log.icons.error("macOS 27: menu bar restriction failed: \(message, privacy: .public)")
                     completion(false)
                     return
                 }

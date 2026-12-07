@@ -5,19 +5,10 @@
 import Cocoa
 import Defaults
 
-/// The optional "remove" dot. It stretches itself to hide the icons to its left.
 class RemoveStatusIcon: HelperstatusIcon {
-    static let autosaveName = "DozerX-Remove"
-    /// False on macOS 27. There the allow-list hides the icons, and a very wide item
-    /// is taken out of the menu bar. So the dot keeps its normal size.
-    static var stretchesToHide = true
-
-    init() {
-        super.init(autosaveName: Self.autosaveName)
+    override init() {
+        super.init()
         type = .remove
-        // macOS 26 does not resize an item while the user presses it.
-        // This dot resizes itself, so it acts on mouse-up.
-        statusIcon.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
     override func statusIconClicked(_: AnyObject?) {
@@ -26,24 +17,12 @@ class RemoveStatusIcon: HelperstatusIcon {
         }
 
         switch currentEvent.type {
-        case .leftMouseDown, .leftMouseUp:
+        case .leftMouseDown:
             DozerIcons.shared.toggleRemove()
-        case .rightMouseDown, .rightMouseUp:
+        case .rightMouseDown:
             appDelegate.settingsWindowController.show(pane: .general)
         default:
             break
-        }
-    }
-
-    /// When stretched, the dot has no image. The image is off the screen then, and
-    /// macOS 26 can drop a stretched item that has an image from the layout.
-    override func applyState() {
-        if isShown || !Self.stretchesToHide {
-            setIcon()
-            statusIcon.length = StatusIconLength.show
-        } else {
-            statusIcon.button?.image = nil
-            statusIcon.length = StatusIconLength.expanded
         }
     }
 

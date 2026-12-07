@@ -15,8 +15,10 @@ Changed:
 Upgrade notes:
 * Set the "Show/hide menu bar icons" keyboard shortcut again. The old shortcut is not copied.
 * If you use "Launch at login", turn it on again in the settings.
-* Hiding works on macOS 26. An invisible item next to the left dot pushes the icons off the screen, because macOS 26 does not move icons for a stretched dot. The left dot now stays visible while the icons are hidden.
-* Hiding works on macOS 27. DozerX uses the macOS 27 menu bar allow-list, which is a private API (method from lylehust/Dozer). On macOS 27, DozerX must be in /Applications and needs the Accessibility permission. The allow-list works per app: if an app has icons on both sides of a dot, all its icons stay visible.
+* The hiding logic follows lylehust/Dozer 5.1.2. On macOS 26 and earlier, the left dot stretches and pushes the icons off the screen, as before.
+* Hiding works on macOS 27. DozerX uses the macOS 27 menu bar allow-list, which is a private API. On macOS 27, DozerX must be in /Applications and needs the Accessibility permission. The allow-list works per app: if an app has icons on both sides of a dot, all its icons stay visible.
+* On macOS 27, Apple system items (Wi-Fi, Bluetooth, battery, sound, displays, keyboard brightness, Screen Mirroring) also hide when they are to the left of the left dot. The clock and Control Center always stay visible.
+* While the icons are hidden on macOS 27, macOS also hides Now Playing and the microphone and screen recording indicators, and a click on the clock does nothing. This is part of the macOS 27 allow-list.
 * The auto-hide check also finds menus from taller menu bars, for example on a Mac with a notch.
 
 ## Version 4.2.0
